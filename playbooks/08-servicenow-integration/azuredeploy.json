@@ -1,0 +1,1043 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-servicenow-incident"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "instanceName": {
+      "type": "string"
+    },
+    "workspaceId": {
+      "type": "string"
+    },
+    "integrationUser": {
+      "type": "string"
+    },
+    "integrationPassword": {
+      "type": "securestring"
+    },
+    "assignmentGroupId": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "bool",
+      "defaultValue": true
+    },
+    "uniqueKeyVerified": {
+      "type": "bool",
+      "defaultValue": false
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "instanceName": {
+              "type": "String"
+            },
+            "workspaceId": {
+              "type": "String"
+            },
+            "integrationUser": {
+              "type": "String"
+            },
+            "integrationPassword": {
+              "type": "SecureString"
+            },
+            "assignmentGroupId": {
+              "type": "String"
+            },
+            "dryRun": {
+              "type": "Bool",
+              "defaultValue": true
+            },
+            "uniqueKeyVerified": {
+              "type": "Bool",
+              "defaultValue": false
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "incidentId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                    },
+                    "incidentNumber": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "High",
+                        "Medium",
+                        "Low"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "incidentId",
+                    "incidentNumber",
+                    "severity"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "runs": 1
+                }
+              }
+            }
+          },
+          "actions": {
+            "Incident_ID": {
+              "type": "Compose",
+              "inputs": "@toLower(trim(coalesce(triggerBody()?['incidentId'], '')))",
+              "runAfter": {}
+            },
+            "Workspace_ID": {
+              "type": "Compose",
+              "inputs": "@toLower(trim(parameters('workspaceId')))",
+              "runAfter": {}
+            },
+            "Check_Length": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@length(outputs('Incident_ID'))",
+                      36
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@length(outputs('Workspace_ID'))",
+                      36
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "Check_GUID": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "and": [
+                          {
+                            "equals": [
+                              "@length(outputs('Incident_ID'))",
+                              36
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(outputs('Incident_ID'), '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', ''), '-', '')",
+                              ""
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@length(split(outputs('Incident_ID'), '-'))",
+                              5
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Incident_ID'),8,1)",
+                              "-"
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Incident_ID'),13,1)",
+                              "-"
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Incident_ID'),18,1)",
+                              "-"
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Incident_ID'),23,1)",
+                              "-"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "and": [
+                          {
+                            "equals": [
+                              "@length(outputs('Workspace_ID'))",
+                              36
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(outputs('Workspace_ID'), '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', ''), '-', '')",
+                              ""
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@length(split(outputs('Workspace_ID'), '-'))",
+                              5
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Workspace_ID'),8,1)",
+                              "-"
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Workspace_ID'),13,1)",
+                              "-"
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Workspace_ID'),18,1)",
+                              "-"
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@substring(outputs('Workspace_ID'),23,1)",
+                              "-"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "and": [
+                          {
+                            "equals": [
+                              "@isInt(string(triggerBody()?['incidentNumber']))",
+                              true
+                            ]
+                          },
+                          {
+                            "or": [
+                              {
+                                "equals": [
+                                  "@triggerBody()?['severity']",
+                                  "High"
+                                ]
+                              },
+                              {
+                                "equals": [
+                                  "@triggerBody()?['severity']",
+                                  "Medium"
+                                ]
+                              },
+                              {
+                                "equals": [
+                                  "@triggerBody()?['severity']",
+                                  "Low"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "not": {
+                              "equals": [
+                                "@trim(parameters('instanceName'))",
+                                ""
+                              ]
+                            }
+                          },
+                          {
+                            "equals": [
+                              "@replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(parameters('instanceName'), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', ''), 'g', ''), 'h', ''), 'i', ''), 'j', ''), 'k', ''), 'l', ''), 'm', ''), 'n', ''), 'o', ''), 'p', ''), 'q', ''), 'r', ''), 's', ''), 't', ''), 'u', ''), 'v', ''), 'w', ''), 'x', ''), 'y', ''), 'z', ''), '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), '-', '')",
+                              ""
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@length(parameters('assignmentGroupId'))",
+                              32
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(toLower(parameters('assignmentGroupId')), '0', ''), '1', ''), '2', ''), '3', ''), '4', ''), '5', ''), '6', ''), '7', ''), '8', ''), '9', ''), 'a', ''), 'b', ''), 'c', ''), 'd', ''), 'e', ''), 'f', '')",
+                              ""
+                            ]
+                          },
+                          {
+                            "not": {
+                              "equals": [
+                                "@trim(parameters('integrationUser'))",
+                                ""
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Check_Number": {
+                      "type": "If",
+                      "expression": {
+                        "greater": [
+                          "@int(triggerBody()?['incidentNumber'])",
+                          0
+                        ]
+                      },
+                      "actions": {
+                        "Correlation_Key": {
+                          "type": "Compose",
+                          "inputs": "@concat(outputs('Workspace_ID'), ':', outputs('Incident_ID'))",
+                          "runAfter": {}
+                        },
+                        "Impact_Urgency": {
+                          "type": "Compose",
+                          "inputs": "@if(equals(triggerBody()?['severity'], 'High'), '1', if(equals(triggerBody()?['severity'], 'Medium'), '2', '3'))",
+                          "runAfter": {}
+                        },
+                        "Dry_Run": {
+                          "type": "If",
+                          "expression": {
+                            "equals": [
+                              "@parameters('dryRun')",
+                              true
+                            ]
+                          },
+                          "actions": {
+                            "Simulation": {
+                              "type": "Response",
+                              "kind": "Http",
+                              "inputs": {
+                                "statusCode": 200,
+                                "body": {
+                                  "outcome": "DryRun",
+                                  "correlationKey": "@outputs('Correlation_Key')",
+                                  "impact": "@outputs('Impact_Urgency')",
+                                  "urgency": "@outputs('Impact_Urgency')",
+                                  "note": "No ServiceNow API calls."
+                                }
+                              },
+                              "runtimeConfiguration": {
+                                "secureData": {
+                                  "properties": [
+                                    "inputs",
+                                    "outputs"
+                                  ]
+                                }
+                              },
+                              "runAfter": {}
+                            }
+                          },
+                          "else": {
+                            "actions": {
+                              "Check_Unique_Gate": {
+                                "type": "If",
+                                "expression": {
+                                  "equals": [
+                                    "@parameters('uniqueKeyVerified')",
+                                    true
+                                  ]
+                                },
+                                "actions": {
+                                  "Lookup": {
+                                    "type": "Http",
+                                    "inputs": {
+                                      "method": "GET",
+                                      "uri": "@concat('https://', parameters('instanceName'), '.service-now.com/api/now/table/incident')",
+                                      "authentication": {
+                                        "type": "Basic",
+                                        "username": "@parameters('integrationUser')",
+                                        "password": "@parameters('integrationPassword')"
+                                      },
+                                      "headers": {
+                                        "Accept": "application/json",
+                                        "Content-Type": "application/json"
+                                      },
+                                      "queries": {
+                                        "sysparm_fields": "sys_id,number,u_sentinel_key,impact,urgency,priority",
+                                        "sysparm_display_value": "false",
+                                        "sysparm_exclude_reference_link": "true",
+                                        "sysparm_query": "@concat('u_sentinel_key=', outputs('Correlation_Key'))",
+                                        "sysparm_limit": "2"
+                                      },
+                                      "retryPolicy": {
+                                        "type": "none"
+                                      }
+                                    },
+                                    "runtimeConfiguration": {
+                                      "secureData": {
+                                        "properties": [
+                                          "inputs",
+                                          "outputs"
+                                        ]
+                                      }
+                                    },
+                                    "runAfter": {}
+                                  },
+                                  "Check_Lookup": {
+                                    "type": "If",
+                                    "expression": {
+                                      "and": [
+                                        {
+                                          "equals": [
+                                            "@actions('Lookup')?['status']",
+                                            "Succeeded"
+                                          ]
+                                        },
+                                        {
+                                          "not": {
+                                            "equals": [
+                                              "@body('Lookup')?['result']",
+                                              null
+                                            ]
+                                          }
+                                        }
+                                      ]
+                                    },
+                                    "actions": {
+                                      "Check_Count": {
+                                        "type": "If",
+                                        "expression": {
+                                          "equals": [
+                                            "@length(body('Lookup')?['result'])",
+                                            0
+                                          ]
+                                        },
+                                        "actions": {
+                                          "Create_Ticket": {
+                                            "type": "Http",
+                                            "inputs": {
+                                              "method": "POST",
+                                              "uri": "@concat('https://', parameters('instanceName'), '.service-now.com/api/now/table/incident')",
+                                              "authentication": {
+                                                "type": "Basic",
+                                                "username": "@parameters('integrationUser')",
+                                                "password": "@parameters('integrationPassword')"
+                                              },
+                                              "headers": {
+                                                "Accept": "application/json",
+                                                "Content-Type": "application/json"
+                                              },
+                                              "queries": {
+                                                "sysparm_fields": "sys_id,number,u_sentinel_key,impact,urgency,priority",
+                                                "sysparm_display_value": "false",
+                                                "sysparm_exclude_reference_link": "true"
+                                              },
+                                              "retryPolicy": {
+                                                "type": "none"
+                                              },
+                                              "body": {
+                                                "short_description": "@concat('Microsoft Sentinel incident #', string(int(triggerBody()?['incidentNumber'])), ' - ', triggerBody()?['severity'])",
+                                                "description": "@concat('Source: Microsoft Sentinel. Workspace ID: ', outputs('Workspace_ID'), '. Incident ID: ', outputs('Incident_ID'), '. Severity: ', triggerBody()?['severity'], '. Review full evidence in the authorized Sentinel portal.')",
+                                                "u_sentinel_key": "@outputs('Correlation_Key')",
+                                                "correlation_id": "@outputs('Correlation_Key')",
+                                                "assignment_group": "@parameters('assignmentGroupId')",
+                                                "impact": "@outputs('Impact_Urgency')",
+                                                "urgency": "@outputs('Impact_Urgency')"
+                                              }
+                                            },
+                                            "runtimeConfiguration": {
+                                              "secureData": {
+                                                "properties": [
+                                                  "inputs",
+                                                  "outputs"
+                                                ]
+                                              }
+                                            },
+                                            "runAfter": {}
+                                          },
+                                          "Reconcile": {
+                                            "type": "Http",
+                                            "inputs": {
+                                              "method": "GET",
+                                              "uri": "@concat('https://', parameters('instanceName'), '.service-now.com/api/now/table/incident')",
+                                              "authentication": {
+                                                "type": "Basic",
+                                                "username": "@parameters('integrationUser')",
+                                                "password": "@parameters('integrationPassword')"
+                                              },
+                                              "headers": {
+                                                "Accept": "application/json",
+                                                "Content-Type": "application/json"
+                                              },
+                                              "queries": {
+                                                "sysparm_fields": "sys_id,number,u_sentinel_key,impact,urgency,priority",
+                                                "sysparm_display_value": "false",
+                                                "sysparm_exclude_reference_link": "true",
+                                                "sysparm_query": "@concat('u_sentinel_key=', outputs('Correlation_Key'))",
+                                                "sysparm_limit": "2"
+                                              },
+                                              "retryPolicy": {
+                                                "type": "none"
+                                              }
+                                            },
+                                            "runtimeConfiguration": {
+                                              "secureData": {
+                                                "properties": [
+                                                  "inputs",
+                                                  "outputs"
+                                                ]
+                                              }
+                                            },
+                                            "runAfter": {
+                                              "Create_Ticket": [
+                                                "Succeeded",
+                                                "Failed",
+                                                "Skipped",
+                                                "TimedOut"
+                                              ]
+                                            }
+                                          },
+                                          "Check_Reconcile": {
+                                            "type": "If",
+                                            "expression": {
+                                              "and": [
+                                                {
+                                                  "equals": [
+                                                    "@actions('Reconcile')?['status']",
+                                                    "Succeeded"
+                                                  ]
+                                                },
+                                                {
+                                                  "not": {
+                                                    "equals": [
+                                                      "@body('Reconcile')?['result']",
+                                                      null
+                                                    ]
+                                                  }
+                                                }
+                                              ]
+                                            },
+                                            "actions": {
+                                              "Check_Reconciled_Count": {
+                                                "type": "If",
+                                                "expression": {
+                                                  "equals": [
+                                                    "@length(body('Reconcile')?['result'])",
+                                                    1
+                                                  ]
+                                                },
+                                                "actions": {
+                                                  "Check_Reconciled_Record": {
+                                                    "type": "If",
+                                                    "expression": {
+                                                      "and": [
+                                                        {
+                                                          "equals": [
+                                                            "@first(body('Reconcile')?['result'])?['u_sentinel_key']",
+                                                            "@outputs('Correlation_Key')"
+                                                          ]
+                                                        },
+                                                        {
+                                                          "not": {
+                                                            "equals": [
+                                                              "@coalesce(first(body('Reconcile')?['result'])?['sys_id'], '')",
+                                                              ""
+                                                            ]
+                                                          }
+                                                        },
+                                                        {
+                                                          "not": {
+                                                            "equals": [
+                                                              "@coalesce(first(body('Reconcile')?['result'])?['number'], '')",
+                                                              ""
+                                                            ]
+                                                          }
+                                                        }
+                                                      ]
+                                                    },
+                                                    "actions": {
+                                                      "Return_Ticket": {
+                                                        "type": "Response",
+                                                        "kind": "Http",
+                                                        "inputs": {
+                                                          "statusCode": 200,
+                                                          "body": {
+                                                            "outcome": "ConfirmedAfterCreateAttempt",
+                                                            "correlationKey": "@outputs('Correlation_Key')",
+                                                            "ticketSysId": "@first(body('Reconcile')?['result'])?['sys_id']",
+                                                            "ticketNumber": "@first(body('Reconcile')?['result'])?['number']",
+                                                            "priority": "@first(body('Reconcile')?['result'])?['priority']",
+                                                            "impact": "@first(body('Reconcile')?['result'])?['impact']",
+                                                            "urgency": "@first(body('Reconcile')?['result'])?['urgency']"
+                                                          }
+                                                        },
+                                                        "runtimeConfiguration": {
+                                                          "secureData": {
+                                                            "properties": [
+                                                              "inputs",
+                                                              "outputs"
+                                                            ]
+                                                          }
+                                                        },
+                                                        "runAfter": {}
+                                                      }
+                                                    },
+                                                    "else": {
+                                                      "actions": {
+                                                        "Reconcile_Mismatch": {
+                                                          "type": "Response",
+                                                          "kind": "Http",
+                                                          "inputs": {
+                                                            "statusCode": 409,
+                                                            "body": {
+                                                              "outcome": "Conflict",
+                                                              "message": "More than one matching record or correlation mismatch. Reconcile in ServiceNow before retry."
+                                                            }
+                                                          },
+                                                          "runtimeConfiguration": {
+                                                            "secureData": {
+                                                              "properties": [
+                                                                "inputs",
+                                                                "outputs"
+                                                              ]
+                                                            }
+                                                          },
+                                                          "runAfter": {}
+                                                        }
+                                                      }
+                                                    },
+                                                    "runAfter": {}
+                                                  }
+                                                },
+                                                "else": {
+                                                  "actions": {
+                                                    "Check_Duplicate": {
+                                                      "type": "If",
+                                                      "expression": {
+                                                        "greater": [
+                                                          "@length(body('Reconcile')?['result'])",
+                                                          1
+                                                        ]
+                                                      },
+                                                      "actions": {
+                                                        "Multiple_After_Create": {
+                                                          "type": "Response",
+                                                          "kind": "Http",
+                                                          "inputs": {
+                                                            "statusCode": 409,
+                                                            "body": {
+                                                              "outcome": "Conflict",
+                                                              "message": "More than one matching record or correlation mismatch. Reconcile in ServiceNow before retry."
+                                                            }
+                                                          },
+                                                          "runtimeConfiguration": {
+                                                            "secureData": {
+                                                              "properties": [
+                                                                "inputs",
+                                                                "outputs"
+                                                              ]
+                                                            }
+                                                          },
+                                                          "runAfter": {}
+                                                        }
+                                                      },
+                                                      "else": {
+                                                        "actions": {
+                                                          "No_Record_After_Create": {
+                                                            "type": "Response",
+                                                            "kind": "Http",
+                                                            "inputs": {
+                                                              "statusCode": 502,
+                                                              "body": {
+                                                                "outcome": "Unconfirmed",
+                                                                "message": "No confirmed ticket after create attempt. Inspect logs and reconcile before retry."
+                                                              }
+                                                            },
+                                                            "runtimeConfiguration": {
+                                                              "secureData": {
+                                                                "properties": [
+                                                                  "inputs",
+                                                                  "outputs"
+                                                                ]
+                                                              }
+                                                            },
+                                                            "runAfter": {}
+                                                          }
+                                                        }
+                                                      },
+                                                      "runAfter": {}
+                                                    }
+                                                  }
+                                                },
+                                                "runAfter": {}
+                                              }
+                                            },
+                                            "else": {
+                                              "actions": {
+                                                "Reconcile_Failed": {
+                                                  "type": "Response",
+                                                  "kind": "Http",
+                                                  "inputs": {
+                                                    "statusCode": 502,
+                                                    "body": {
+                                                      "outcome": "Unconfirmed",
+                                                      "message": "Reconciliation query unavailable. Inspect ServiceNow before retry."
+                                                    }
+                                                  },
+                                                  "runtimeConfiguration": {
+                                                    "secureData": {
+                                                      "properties": [
+                                                        "inputs",
+                                                        "outputs"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "runAfter": {}
+                                                }
+                                              }
+                                            },
+                                            "runAfter": {
+                                              "Reconcile": [
+                                                "Succeeded",
+                                                "Failed",
+                                                "Skipped",
+                                                "TimedOut"
+                                              ]
+                                            }
+                                          }
+                                        },
+                                        "else": {
+                                          "actions": {
+                                            "Check_Existing_Count": {
+                                              "type": "If",
+                                              "expression": {
+                                                "equals": [
+                                                  "@length(body('Lookup')?['result'])",
+                                                  1
+                                                ]
+                                              },
+                                              "actions": {
+                                                "Check_Existing_Record": {
+                                                  "type": "If",
+                                                  "expression": {
+                                                    "and": [
+                                                      {
+                                                        "equals": [
+                                                          "@first(body('Lookup')?['result'])?['u_sentinel_key']",
+                                                          "@outputs('Correlation_Key')"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "not": {
+                                                          "equals": [
+                                                            "@coalesce(first(body('Lookup')?['result'])?['sys_id'], '')",
+                                                            ""
+                                                          ]
+                                                        }
+                                                      },
+                                                      {
+                                                        "not": {
+                                                          "equals": [
+                                                            "@coalesce(first(body('Lookup')?['result'])?['number'], '')",
+                                                            ""
+                                                          ]
+                                                        }
+                                                      }
+                                                    ]
+                                                  },
+                                                  "actions": {
+                                                    "Return_Existing": {
+                                                      "type": "Response",
+                                                      "kind": "Http",
+                                                      "inputs": {
+                                                        "statusCode": 200,
+                                                        "body": {
+                                                          "outcome": "Existing",
+                                                          "correlationKey": "@outputs('Correlation_Key')",
+                                                          "ticketSysId": "@first(body('Lookup')?['result'])?['sys_id']",
+                                                          "ticketNumber": "@first(body('Lookup')?['result'])?['number']",
+                                                          "priority": "@first(body('Lookup')?['result'])?['priority']",
+                                                          "impact": "@first(body('Lookup')?['result'])?['impact']",
+                                                          "urgency": "@first(body('Lookup')?['result'])?['urgency']"
+                                                        }
+                                                      },
+                                                      "runtimeConfiguration": {
+                                                        "secureData": {
+                                                          "properties": [
+                                                            "inputs",
+                                                            "outputs"
+                                                          ]
+                                                        }
+                                                      },
+                                                      "runAfter": {}
+                                                    }
+                                                  },
+                                                  "else": {
+                                                    "actions": {
+                                                      "Existing_Mismatch": {
+                                                        "type": "Response",
+                                                        "kind": "Http",
+                                                        "inputs": {
+                                                          "statusCode": 409,
+                                                          "body": {
+                                                            "outcome": "Conflict",
+                                                            "message": "More than one matching record or correlation mismatch. Reconcile in ServiceNow before retry."
+                                                          }
+                                                        },
+                                                        "runtimeConfiguration": {
+                                                          "secureData": {
+                                                            "properties": [
+                                                              "inputs",
+                                                              "outputs"
+                                                            ]
+                                                          }
+                                                        },
+                                                        "runAfter": {}
+                                                      }
+                                                    }
+                                                  },
+                                                  "runAfter": {}
+                                                }
+                                              },
+                                              "else": {
+                                                "actions": {
+                                                  "Multiple_Existing": {
+                                                    "type": "Response",
+                                                    "kind": "Http",
+                                                    "inputs": {
+                                                      "statusCode": 409,
+                                                      "body": {
+                                                        "outcome": "Conflict",
+                                                        "message": "More than one matching record or correlation mismatch. Reconcile in ServiceNow before retry."
+                                                      }
+                                                    },
+                                                    "runtimeConfiguration": {
+                                                      "secureData": {
+                                                        "properties": [
+                                                          "inputs",
+                                                          "outputs"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "runAfter": {}
+                                                  }
+                                                }
+                                              },
+                                              "runAfter": {}
+                                            }
+                                          }
+                                        },
+                                        "runAfter": {}
+                                      }
+                                    },
+                                    "else": {
+                                      "actions": {
+                                        "Lookup_Failed": {
+                                          "type": "Response",
+                                          "kind": "Http",
+                                          "inputs": {
+                                            "statusCode": 502,
+                                            "body": {
+                                              "outcome": "Unconfirmed",
+                                              "message": "Lookup failed or missing result; no create attempted."
+                                            }
+                                          },
+                                          "runtimeConfiguration": {
+                                            "secureData": {
+                                              "properties": [
+                                                "inputs",
+                                                "outputs"
+                                              ]
+                                            }
+                                          },
+                                          "runAfter": {}
+                                        }
+                                      }
+                                    },
+                                    "runAfter": {
+                                      "Lookup": [
+                                        "Succeeded",
+                                        "Failed",
+                                        "Skipped",
+                                        "TimedOut"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "else": {
+                                  "actions": {
+                                    "Unique_Gate_Denied": {
+                                      "type": "Response",
+                                      "kind": "Http",
+                                      "inputs": {
+                                        "statusCode": 400,
+                                        "body": {
+                                          "error": "Verify ServiceNow unique key enforcement before enabling live mode."
+                                        }
+                                      },
+                                      "runtimeConfiguration": {
+                                        "secureData": {
+                                          "properties": [
+                                            "inputs",
+                                            "outputs"
+                                          ]
+                                        }
+                                      },
+                                      "runAfter": {}
+                                    }
+                                  }
+                                },
+                                "runAfter": {}
+                              }
+                            }
+                          },
+                          "runAfter": {
+                            "Correlation_Key": [
+                              "Succeeded"
+                            ],
+                            "Impact_Urgency": [
+                              "Succeeded"
+                            ]
+                          }
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Bad_Number": {
+                            "type": "Response",
+                            "kind": "Http",
+                            "inputs": {
+                              "statusCode": 400,
+                              "body": {
+                                "error": "Invalid incident number."
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Bad_Scope": {
+                        "type": "Response",
+                        "kind": "Http",
+                        "inputs": {
+                          "statusCode": 400,
+                          "body": {
+                            "error": "Invalid identifier, severity or destination configuration."
+                          }
+                        },
+                        "runtimeConfiguration": {
+                          "secureData": {
+                            "properties": [
+                              "inputs",
+                              "outputs"
+                            ]
+                          }
+                        },
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": {
+                "actions": {
+                  "Bad_Length": {
+                    "type": "Response",
+                    "kind": "Http",
+                    "inputs": {
+                      "statusCode": 400,
+                      "body": {
+                        "error": "Expected workspace and incident GUIDs."
+                      }
+                    },
+                    "runtimeConfiguration": {
+                      "secureData": {
+                        "properties": [
+                          "inputs",
+                          "outputs"
+                        ]
+                      }
+                    },
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {
+                "Incident_ID": [
+                  "Succeeded"
+                ],
+                "Workspace_ID": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "instanceName": {
+            "value": "[parameters('instanceName')]"
+          },
+          "workspaceId": {
+            "value": "[parameters('workspaceId')]"
+          },
+          "integrationUser": {
+            "value": "[parameters('integrationUser')]"
+          },
+          "integrationPassword": {
+            "value": "[parameters('integrationPassword')]"
+          },
+          "assignmentGroupId": {
+            "value": "[parameters('assignmentGroupId')]"
+          },
+          "dryRun": {
+            "value": "[parameters('dryRun')]"
+          },
+          "uniqueKeyVerified": {
+            "value": "[parameters('uniqueKeyVerified')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}

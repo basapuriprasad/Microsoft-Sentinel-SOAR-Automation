@@ -15,6 +15,7 @@ Security orchestration, automation and response (SOAR) workflows for Microsoft S
 | [05 — Firewall automation](playbooks/05-firewall-automation/README.md) | Approval-based Azure Firewall destination IP blocking, change verification and rollback | [Test plan](playbooks/05-firewall-automation/validation.md) |
 | [06 — Teams and email notifications](playbooks/06-teams-email-notifications/README.md) | Severity-based SOC notifications with independent Teams and Outlook status reporting | [Test plan](playbooks/06-teams-email-notifications/validation.md) |
 | [07 — Automated incident enrichment](playbooks/07-automated-incident-enrichment/README.md) | Consolidated Entra identity, Sentinel sign-in and Defender endpoint context | [Test plan](playbooks/07-automated-incident-enrichment/validation.md) |
+| [08 — ServiceNow integration](playbooks/08-servicenow-integration/README.md) | Incident ticket creation, impact and urgency mapping, unique correlation and reconciliation | [Test plan](playbooks/08-servicenow-integration/validation.md) |
 
 ## Engineering approach
 
