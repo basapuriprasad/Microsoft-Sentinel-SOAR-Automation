@@ -1,0 +1,468 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-incident-enrichment"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "workspaceId": {
+      "type": "string"
+    },
+    "allowedUserIds": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "allowedDeviceIds": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "dryRun": {
+      "type": "bool",
+      "defaultValue": true
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "workspaceId": {
+              "type": "String"
+            },
+            "allowedUserIds": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "allowedDeviceIds": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "dryRun": {
+              "type": "Bool",
+              "defaultValue": true
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "incidentNumber": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "userObjectId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                    },
+                    "deviceId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{40}$"
+                    }
+                  },
+                  "required": [
+                    "incidentNumber",
+                    "userObjectId",
+                    "deviceId"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "runtimeConfiguration": {
+                "secureData": {
+                  "properties": [
+                    "inputs",
+                    "outputs"
+                  ]
+                }
+              }
+            }
+          },
+          "actions": {
+            "User_ID": {
+              "type": "Compose",
+              "inputs": "@toLower(trim(coalesce(triggerBody()?['userObjectId'], '')))",
+              "runAfter": {}
+            },
+            "Device_ID": {
+              "type": "Compose",
+              "inputs": "@toLower(trim(coalesce(triggerBody()?['deviceId'], '')))",
+              "runAfter": {}
+            },
+            "Validate_Scope": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@isInt(string(triggerBody()?['incidentNumber']))",
+                      true
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@length(outputs('User_ID'))",
+                      36
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@length(outputs('Device_ID'))",
+                      40
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@contains(parameters('allowedUserIds'), outputs('User_ID'))",
+                      true
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@contains(parameters('allowedDeviceIds'), outputs('Device_ID'))",
+                      true
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@length(trim(parameters('workspaceId')))",
+                      36
+                    ]
+                  }
+                ]
+              },
+              "actions": {
+                "Validate_Number": {
+                  "type": "If",
+                  "expression": {
+                    "greater": [
+                      "@int(triggerBody()?['incidentNumber'])",
+                      0
+                    ]
+                  },
+                  "actions": {
+                    "Dry_Run": {
+                      "type": "If",
+                      "expression": {
+                        "equals": [
+                          "@parameters('dryRun')",
+                          true
+                        ]
+                      },
+                      "actions": {
+                        "Simulation": {
+                          "type": "Response",
+                          "kind": "Http",
+                          "inputs": {
+                            "statusCode": 200,
+                            "body": {
+                              "result": "DryRun",
+                              "incidentNumber": "@triggerBody()?['incidentNumber']",
+                              "plannedSources": [
+                                "EntraUser",
+                                "SigninLogs",
+                                "DeviceInfo",
+                                "DeviceProcessEvents"
+                              ]
+                            }
+                          },
+                          "runtimeConfiguration": {
+                            "secureData": {
+                              "properties": [
+                                "inputs",
+                                "outputs"
+                              ]
+                            }
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Get_User": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "GET",
+                              "uri": "@concat('https://graph.microsoft.com/v1.0/users/', encodeUriComponent(outputs('User_ID')), '?$select=id,userType,createdDateTime,onPremisesSyncEnabled')",
+                              "authentication": {
+                                "type": "ManagedServiceIdentity",
+                                "audience": "https://graph.microsoft.com"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Query_Signins": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "POST",
+                              "uri": "@concat('https://api.loganalytics.azure.com/v1/workspaces/', encodeUriComponent(parameters('workspaceId')), '/query')",
+                              "authentication": {
+                                "type": "ManagedServiceIdentity",
+                                "audience": "https://api.loganalytics.azure.com"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              },
+                              "headers": {
+                                "Content-Type": "application/json"
+                              },
+                              "body": {
+                                "query": "@concat('let uid = base64_decode_tostring(\"', base64(outputs('User_ID')), '\"); ', 'SigninLogs | where TimeGenerated >= ago(24h) | where UserId =~ uid | summarize TotalRecords=count(), SuccessRecords=countif(ResultType == ''0''), FailureRecords=countif(isnotempty(ResultType) and ResultType != ''0''), UnknownResultRecords=countif(isempty(ResultType)), ApproxDistinctIPs=dcountif(IPAddress, isnotempty(IPAddress)), LatestEvent=max(TimeGenerated)')",
+                                "timespan": "PT24H"
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Query_Device": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "POST",
+                              "uri": "https://graph.microsoft.com/v1.0/security/runHuntingQuery",
+                              "authentication": {
+                                "type": "ManagedServiceIdentity",
+                                "audience": "https://graph.microsoft.com"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              },
+                              "headers": {
+                                "Content-Type": "application/json"
+                              },
+                              "body": {
+                                "Query": "@concat('let did = base64_decode_tostring(\"', base64(outputs('Device_ID')), '\"); ', 'DeviceInfo | where Timestamp >= ago(7d) | where DeviceId =~ did | top 1 by Timestamp desc | project Timestamp, DeviceId, OSPlatform, OSVersion, OnboardingStatus, SensorHealthState, ExposureLevel, AssetValue, IsInternetFacing')",
+                                "Timespan": "P7D"
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Query_Process": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "POST",
+                              "uri": "https://graph.microsoft.com/v1.0/security/runHuntingQuery",
+                              "authentication": {
+                                "type": "ManagedServiceIdentity",
+                                "audience": "https://graph.microsoft.com"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              },
+                              "headers": {
+                                "Content-Type": "application/json"
+                              },
+                              "body": {
+                                "Query": "@concat('let uid = base64_decode_tostring(\"', base64(outputs('User_ID')), '\"); ', 'let did = base64_decode_tostring(\"', base64(outputs('Device_ID')), '\"); ', 'DeviceProcessEvents | where Timestamp >= ago(24h) | where DeviceId =~ did | where AccountObjectId =~ uid or InitiatingProcessAccountObjectId =~ uid | summarize MatchingRecords=count(), LastObserved=max(Timestamp), ApproxDistinctFiles=dcountif(FileName, isnotempty(FileName))')",
+                                "Timespan": "P7D"
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Return_Enrichment": {
+                            "type": "Response",
+                            "kind": "Http",
+                            "inputs": {
+                              "statusCode": "@if(and(and(equals(actions('Get_User')?['status'], 'Succeeded'), equals(toLower(coalesce(body('Get_User')?['id'], '')), outputs('User_ID'))), and(equals(actions('Query_Signins')?['status'], 'Succeeded'), empty(coalesce(body('Query_Signins')?['error'], json('{}'))), not(empty(body('Query_Signins')?['tables']))), and(equals(actions('Query_Device')?['status'], 'Succeeded'), not(equals(body('Query_Device')?['results'], null)), empty(coalesce(body('Query_Device')?['error'], json('{}')))), and(equals(actions('Query_Process')?['status'], 'Succeeded'), not(equals(body('Query_Process')?['results'], null)), empty(coalesce(body('Query_Process')?['error'], json('{}'))))), 200, if(or(and(equals(actions('Get_User')?['status'], 'Succeeded'), equals(toLower(coalesce(body('Get_User')?['id'], '')), outputs('User_ID'))), and(equals(actions('Query_Signins')?['status'], 'Succeeded'), empty(coalesce(body('Query_Signins')?['error'], json('{}'))), not(empty(body('Query_Signins')?['tables']))), and(equals(actions('Query_Device')?['status'], 'Succeeded'), not(equals(body('Query_Device')?['results'], null)), empty(coalesce(body('Query_Device')?['error'], json('{}')))), and(equals(actions('Query_Process')?['status'], 'Succeeded'), not(equals(body('Query_Process')?['results'], null)), empty(coalesce(body('Query_Process')?['error'], json('{}'))))), 207, 502))",
+                              "body": {
+                                "incidentNumber": "@triggerBody()?['incidentNumber']",
+                                "collectedUtc": "@utcNow()",
+                                "identity": {
+                                  "status": "@if(and(equals(actions('Get_User')?['status'], 'Succeeded'), equals(toLower(coalesce(body('Get_User')?['id'], '')), outputs('User_ID'))), 'Available', 'UnavailableOrIncomplete')",
+                                  "actionStatus": "@actions('Get_User')?['status']",
+                                  "data": "@if(and(equals(actions('Get_User')?['status'], 'Succeeded'), equals(toLower(coalesce(body('Get_User')?['id'], '')), outputs('User_ID'))), body('Get_User'), null)"
+                                },
+                                "signIns": {
+                                  "status": "@if(and(equals(actions('Query_Signins')?['status'], 'Succeeded'), empty(coalesce(body('Query_Signins')?['error'], json('{}'))), not(empty(body('Query_Signins')?['tables']))), 'Available', 'UnavailableOrIncomplete')",
+                                  "actionStatus": "@actions('Query_Signins')?['status']",
+                                  "data": "@if(and(equals(actions('Query_Signins')?['status'], 'Succeeded'), empty(coalesce(body('Query_Signins')?['error'], json('{}'))), not(empty(body('Query_Signins')?['tables']))), body('Query_Signins')?['tables'], null)"
+                                },
+                                "device": {
+                                  "status": "@if(and(equals(actions('Query_Device')?['status'], 'Succeeded'), not(equals(body('Query_Device')?['results'], null)), empty(coalesce(body('Query_Device')?['error'], json('{}')))), 'Available', 'UnavailableOrIncomplete')",
+                                  "actionStatus": "@actions('Query_Device')?['status']",
+                                  "data": "@if(and(equals(actions('Query_Device')?['status'], 'Succeeded'), not(equals(body('Query_Device')?['results'], null)), empty(coalesce(body('Query_Device')?['error'], json('{}')))), body('Query_Device')?['results'], null)"
+                                },
+                                "userDeviceProcessActivity": {
+                                  "status": "@if(and(equals(actions('Query_Process')?['status'], 'Succeeded'), not(equals(body('Query_Process')?['results'], null)), empty(coalesce(body('Query_Process')?['error'], json('{}')))), 'Available', 'UnavailableOrIncomplete')",
+                                  "actionStatus": "@actions('Query_Process')?['status']",
+                                  "data": "@if(and(equals(actions('Query_Process')?['status'], 'Succeeded'), not(equals(body('Query_Process')?['results'], null)), empty(coalesce(body('Query_Process')?['error'], json('{}')))), body('Query_Process')?['results'], null)"
+                                },
+                                "note": "Read-only context. Counts are records, not proof of compromise. Missing evidence is not a clean verdict."
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {
+                              "Get_User": [
+                                "Succeeded",
+                                "Failed",
+                                "Skipped",
+                                "TimedOut"
+                              ],
+                              "Query_Signins": [
+                                "Succeeded",
+                                "Failed",
+                                "Skipped",
+                                "TimedOut"
+                              ],
+                              "Query_Device": [
+                                "Succeeded",
+                                "Failed",
+                                "Skipped",
+                                "TimedOut"
+                              ],
+                              "Query_Process": [
+                                "Succeeded",
+                                "Failed",
+                                "Skipped",
+                                "TimedOut"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Bad_Number": {
+                        "type": "Response",
+                        "kind": "Http",
+                        "inputs": {
+                          "statusCode": 400,
+                          "body": {
+                            "error": "Invalid incident number."
+                          }
+                        },
+                        "runtimeConfiguration": {
+                          "secureData": {
+                            "properties": [
+                              "inputs",
+                              "outputs"
+                            ]
+                          }
+                        },
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": {
+                "actions": {
+                  "Rejected": {
+                    "type": "Response",
+                    "kind": "Http",
+                    "inputs": {
+                      "statusCode": 400,
+                      "body": {
+                        "error": "Entity or workspace outside configured scope."
+                      }
+                    },
+                    "runtimeConfiguration": {
+                      "secureData": {
+                        "properties": [
+                          "inputs",
+                          "outputs"
+                        ]
+                      }
+                    },
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {
+                "User_ID": [
+                  "Succeeded"
+                ],
+                "Device_ID": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "workspaceId": {
+            "value": "[parameters('workspaceId')]"
+          },
+          "allowedUserIds": {
+            "value": "[parameters('allowedUserIds')]"
+          },
+          "allowedDeviceIds": {
+            "value": "[parameters('allowedDeviceIds')]"
+          },
+          "dryRun": {
+            "value": "[parameters('dryRun')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}

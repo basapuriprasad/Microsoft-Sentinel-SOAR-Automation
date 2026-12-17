@@ -1,0 +1,24 @@
+// Execute each section separately. IDs below are fictional.
+// 1. Sentinel Logs: interactive sign-in record summary.
+let uid = "00000000-0000-0000-0000-000000000007";
+SigninLogs
+| where TimeGenerated >= ago(24h)
+| where UserId =~ uid
+| summarize TotalRecords=count(), SuccessRecords=countif(ResultType == '0'), FailureRecords=countif(isnotempty(ResultType) and ResultType != '0'), UnknownResultRecords=countif(isempty(ResultType)), ApproxDistinctIPs=dcountif(IPAddress, isnotempty(IPAddress)), LatestEvent=max(TimeGenerated)
+
+// 2. Defender XDR Advanced Hunting: latest device context.
+let did = "0000000000000000000000000000000000000007";
+DeviceInfo
+| where Timestamp >= ago(7d)
+| where DeviceId =~ did
+| top 1 by Timestamp desc
+| project Timestamp, DeviceId, OSPlatform, OSVersion, OnboardingStatus, SensorHealthState, ExposureLevel, AssetValue, IsInternetFacing
+
+// 3. Defender XDR Advanced Hunting: exact user-device process association.
+let uid = "00000000-0000-0000-0000-000000000007";
+let did = "0000000000000000000000000000000000000007";
+DeviceProcessEvents
+| where Timestamp >= ago(24h)
+| where DeviceId =~ did
+| where AccountObjectId =~ uid or InitiatingProcessAccountObjectId =~ uid
+| summarize MatchingRecords=count(), LastObserved=max(Timestamp), ApproxDistinctFiles=dcountif(FileName, isnotempty(FileName))
