@@ -1,0 +1,29 @@
+// Microsoft Defender XDR Advanced Hunting (Timestamp, not Sentinel TimeGenerated).
+// Run each query separately; replace the fictional values with authorized lab data.
+// Query 1 — message delivery and latest known disposition
+let mid = "00000000-0000-0000-0000-000000000003";
+let recipient = "test-user@example.invalid";
+EmailEvents
+| where Timestamp > ago(7d)
+| where NetworkMessageId == mid and RecipientEmailAddress =~ recipient
+| top 10 by Timestamp desc
+| project Timestamp, NetworkMessageId, RecipientEmailAddress, SenderFromAddress,
+    ThreatTypes, DeliveryAction, DeliveryLocation, LatestDeliveryAction, LatestDeliveryLocation
+
+// Query 2 — attachment evidence
+let mid = "00000000-0000-0000-0000-000000000003";
+let recipient = "test-user@example.invalid";
+EmailAttachmentInfo
+| where Timestamp > ago(7d)
+| where NetworkMessageId == mid and RecipientEmailAddress =~ recipient
+| top 20 by Timestamp desc
+| project Timestamp, NetworkMessageId, RecipientEmailAddress, FileName, SHA256, ThreatTypes
+
+// Query 3 — user interaction; AccountUpn may differ from mailbox alias
+let mid = "00000000-0000-0000-0000-000000000003";
+let recipient = "test-user@example.invalid";
+UrlClickEvents
+| where Timestamp > ago(7d)
+| where NetworkMessageId == mid and AccountUpn =~ recipient
+| top 20 by Timestamp desc
+| project Timestamp, NetworkMessageId, AccountUpn, ActionType, ThreatTypes, IsClickedThrough
