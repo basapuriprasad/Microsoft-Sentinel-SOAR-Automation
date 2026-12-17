@@ -6,10 +6,10 @@ Security orchestration, automation and response (SOAR) workflows for Microsoft S
 
 ## Playbook catalog
 
-| Project | Objective | Status |
+| Project | Objective | Validation guide |
 |---|---|---|
-| [01 — IP reputation enrichment](playbooks/01-ip-reputation-enrichment/README.md) | Retrieve VirusTotal and AbuseIPDB reputation for approved IPs | Lab testing pending |
-| [02 — Compromised user response](playbooks/02-compromised-user-response/README.md) | Verified human approval, account disablement and session revocation for authorized lab users | Lab testing pending |
+| [01 — IP reputation enrichment](playbooks/01-ip-reputation-enrichment/README.md) | Retrieve VirusTotal and AbuseIPDB reputation for approved IPs | [Test plan](playbooks/01-ip-reputation-enrichment/validation.md) |
+| [02 — Compromised user response](playbooks/02-compromised-user-response/README.md) | Approval-based account disablement and session revocation for authorized lab users | [Test plan](playbooks/02-compromised-user-response/validation.md) |
 
 ## Engineering approach
 
@@ -18,7 +18,7 @@ Security orchestration, automation and response (SOAR) workflows for Microsoft S
 - Keep external enrichment separate from containment. Require authorization and human approval for high-impact actions.
 - Record actual test outcomes before claiming deployment or production readiness.
 
-The repository contains lab implementations and reference workflows. Test results and deployment evidence are tracked in each project's validation guide.
+The repository contains lab-oriented reference workflows. Each project includes a validation guide with test scenarios and expected outcomes.
 
 Related project: [Microsoft Sentinel Detection Engineering](https://github.com/basapuriprasad/Microsoft-Sentinel-Detection-Engineering).
 

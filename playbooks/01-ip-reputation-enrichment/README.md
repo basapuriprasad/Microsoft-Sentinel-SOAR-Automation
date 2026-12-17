@@ -6,7 +6,7 @@
 
 Enrich a security incident with independent IP reputation signals from VirusTotal and AbuseIPDB. The sample separates a reusable HTTP-triggered enrichment worker from the Sentinel incident-triggered orchestration layer. It never blocks an address, changes firewall policy or closes an incident.
 
-**Environment:** Azure Logic Apps (Consumption). Lab deployment and runtime testing are pending. Configure the Sentinel parent playbook separately.
+**Platform:** Azure Logic Apps (Consumption). Configure the Sentinel parent playbook separately. See the [validation guide](validation.md) for test scenarios.
 
 ## Architecture
 

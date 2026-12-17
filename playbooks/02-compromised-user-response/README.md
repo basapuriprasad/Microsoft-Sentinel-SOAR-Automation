@@ -6,7 +6,7 @@
 
 Contain a confirmed compromised Microsoft Entra ID member account by blocking new sign-ins and requesting refresh-token/session revocation after explicit human approval. The reusable request-triggered Logic App is separate from the Sentinel parent incident playbook. The parent is documented, not deployed by this template.
 
-**Environment:** Azure Logic Apps (Consumption). Lab deployment and runtime testing are pending.
+**Platform:** Azure Logic Apps (Consumption). See the [validation guide](validation.md) for test scenarios and recovery procedures.
 
 The workflow is initially disabled, with dry-run mode enabled and no accounts allowlisted. Configure the reviewer and authorized lab users before enabling it.
 
