@@ -1,0 +1,552 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-compromised-user-lab"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "office365ConnectionName": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "bool",
+      "defaultValue": true
+    },
+    "allowedLabUserIds": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "protectedUserIds": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "approverEmail": {
+      "type": "string"
+    },
+    "approverObjectId": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "dryRun": {
+              "type": "Bool",
+              "defaultValue": true
+            },
+            "allowedLabUserIds": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "protectedUserIds": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "approverEmail": {
+              "type": "String"
+            },
+            "approverObjectId": {
+              "type": "String"
+            },
+            "tenantId": {
+              "type": "String"
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "userObjectId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+                    },
+                    "incidentReference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "userObjectId",
+                    "incidentReference"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "runs": 1
+                }
+              }
+            }
+          },
+          "actions": {
+            "Target_ID": {
+              "type": "Compose",
+              "inputs": "@toLower(trim(triggerBody()?['userObjectId']))",
+              "runAfter": {}
+            },
+            "Validate_Request": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@contains(parameters('allowedLabUserIds'), outputs('Target_ID'))",
+                      true
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@contains(parameters('protectedUserIds'), outputs('Target_ID'))",
+                      false
+                    ]
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@outputs('Target_ID')",
+                        "@toLower(parameters('approverObjectId'))"
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('approverEmail'))",
+                        ""
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('tenantId'))",
+                        ""
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('approverObjectId'))",
+                        ""
+                      ]
+                    }
+                  }
+                ]
+              },
+              "actions": {
+                "Approval_Requested_UTC": {
+                  "type": "Compose",
+                  "inputs": "@utcNow()",
+                  "runAfter": {}
+                },
+                "Request_Approval": {
+                  "type": "ApiConnectionWebhook",
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['office365']['connectionId']"
+                      }
+                    },
+                    "path": "/approvalmail/$subscriptions",
+                    "body": {
+                      "NotificationUrl": "@{listCallbackUrl()}",
+                      "Message": {
+                        "To": "@parameters('approverEmail')",
+                        "Subject": "SOAR lab containment approval required",
+                        "HeaderText": "Identity incident containment",
+                        "SelectionText": "Approve only after checking target identity, current privileged roles, emergency accounts and incident authorization.",
+                        "Options": "Approve, Reject",
+                        "Body": "@concat('Requested operation: disable account and revoke sessions. Target object ID: ', encodeUriComponent(outputs('Target_ID')), '. Incident reference: ', encodeUriComponent(triggerBody()?['incidentReference']), '. Dry run: ', string(parameters('dryRun')), '. Verify the incident and target in trusted portals; reject if uncertain. Approval expires after 15 minutes.')",
+                        "Importance": "High",
+                        "ShowHTMLConfirmationDialog": true,
+                        "HideHTMLMessage": true,
+                        "UseOnlyHTMLMessage": false
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Approval_Requested_UTC": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Verify_Approval": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@body('Request_Approval')?['SelectedOption']",
+                          "Approve"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@toLower(coalesce(body('Request_Approval')?['UserId'], ''))",
+                          "@toLower(parameters('approverObjectId'))"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@toLower(coalesce(body('Request_Approval')?['UserTenantId'], ''))",
+                          "@toLower(parameters('tenantId'))"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@toLower(coalesce(body('Request_Approval')?['UserEmailAddress'], ''))",
+                          "@toLower(parameters('approverEmail'))"
+                        ]
+                      },
+                      {
+                        "lessOrEquals": [
+                          "@ticks(utcNow())",
+                          "@ticks(addMinutes(outputs('Approval_Requested_UTC'),15))"
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Dry_Run_Gate": {
+                      "type": "If",
+                      "expression": {
+                        "equals": [
+                          "@parameters('dryRun')",
+                          true
+                        ]
+                      },
+                      "actions": {
+                        "Dry_Run_Complete": {
+                          "type": "Compose",
+                          "inputs": {
+                            "result": "Approved dry run; no Graph calls",
+                            "target": "@outputs('Target_ID')",
+                            "incident": "@triggerBody()?['incidentReference']"
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Read_Target": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "GET",
+                              "uri": "@concat('https://graph.microsoft.com/v1.0/users/', encodeUriComponent(outputs('Target_ID')), '?$select=id,userType,accountEnabled,onPremisesSyncEnabled')",
+                              "authentication": {
+                                "type": "ManagedServiceIdentity",
+                                "audience": "https://graph.microsoft.com"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Verify_Target": {
+                            "type": "If",
+                            "expression": {
+                              "and": [
+                                {
+                                  "equals": [
+                                    "@toLower(coalesce(body('Read_Target')?['id'], ''))",
+                                    "@outputs('Target_ID')"
+                                  ]
+                                },
+                                {
+                                  "equals": [
+                                    "@body('Read_Target')?['userType']",
+                                    "Member"
+                                  ]
+                                },
+                                {
+                                  "not": {
+                                    "equals": [
+                                      "@body('Read_Target')?['onPremisesSyncEnabled']",
+                                      true
+                                    ]
+                                  }
+                                }
+                              ]
+                            },
+                            "actions": {
+                              "Disable_Account": {
+                                "type": "Http",
+                                "inputs": {
+                                  "method": "PATCH",
+                                  "uri": "@concat('https://graph.microsoft.com/v1.0/users/', encodeUriComponent(outputs('Target_ID')))",
+                                  "authentication": {
+                                    "type": "ManagedServiceIdentity",
+                                    "audience": "https://graph.microsoft.com"
+                                  },
+                                  "retryPolicy": {
+                                    "type": "none"
+                                  },
+                                  "headers": {
+                                    "Content-Type": "application/json"
+                                  },
+                                  "body": {
+                                    "accountEnabled": false
+                                  }
+                                },
+                                "runAfter": {}
+                              },
+                              "Verify_Disabled": {
+                                "type": "Http",
+                                "inputs": {
+                                  "method": "GET",
+                                  "uri": "@concat('https://graph.microsoft.com/v1.0/users/', encodeUriComponent(outputs('Target_ID')), '?$select=id,accountEnabled')",
+                                  "authentication": {
+                                    "type": "ManagedServiceIdentity",
+                                    "audience": "https://graph.microsoft.com"
+                                  },
+                                  "retryPolicy": {
+                                    "type": "none"
+                                  }
+                                },
+                                "runAfter": {
+                                  "Disable_Account": [
+                                    "Succeeded"
+                                  ]
+                                }
+                              },
+                              "Confirm_Disabled": {
+                                "type": "If",
+                                "expression": {
+                                  "and": [
+                                    {
+                                      "equals": [
+                                        "@toLower(coalesce(body('Verify_Disabled')?['id'], ''))",
+                                        "@outputs('Target_ID')"
+                                      ]
+                                    },
+                                    {
+                                      "equals": [
+                                        "@body('Verify_Disabled')?['accountEnabled']",
+                                        false
+                                      ]
+                                    }
+                                  ]
+                                },
+                                "actions": {
+                                  "Revoke_Sessions": {
+                                    "type": "Http",
+                                    "inputs": {
+                                      "method": "POST",
+                                      "uri": "@concat('https://graph.microsoft.com/v1.0/users/', encodeUriComponent(outputs('Target_ID')), '/revokeSignInSessions')",
+                                      "authentication": {
+                                        "type": "ManagedServiceIdentity",
+                                        "audience": "https://graph.microsoft.com"
+                                      },
+                                      "retryPolicy": {
+                                        "type": "none"
+                                      }
+                                    },
+                                    "runAfter": {}
+                                  },
+                                  "Verify_Revocation_Response": {
+                                    "type": "If",
+                                    "expression": {
+                                      "equals": [
+                                        "@body('Revoke_Sessions')?['value']",
+                                        true
+                                      ]
+                                    },
+                                    "actions": {
+                                      "Completed": {
+                                        "type": "Compose",
+                                        "inputs": {
+                                          "result": "Account confirmed disabled; Graph accepted session revocation",
+                                          "incident": "@triggerBody()?['incidentReference']",
+                                          "target": "@outputs('Target_ID')",
+                                          "approver": "@parameters('approverObjectId')",
+                                          "time": "@utcNow()"
+                                        },
+                                        "runAfter": {}
+                                      }
+                                    },
+                                    "else": {
+                                      "actions": {
+                                        "Revocation_Unconfirmed": {
+                                          "type": "Terminate",
+                                          "inputs": {
+                                            "runStatus": "Failed",
+                                            "runError": {
+                                              "code": "RevocationUnconfirmed",
+                                              "message": "Account disabled; Graph did not confirm session revocation. Escalate for manual review."
+                                            }
+                                          },
+                                          "runAfter": {}
+                                        }
+                                      }
+                                    },
+                                    "runAfter": {
+                                      "Revoke_Sessions": [
+                                        "Succeeded"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "else": {
+                                  "actions": {
+                                    "Disable_Unconfirmed": {
+                                      "type": "Terminate",
+                                      "inputs": {
+                                        "runStatus": "Failed",
+                                        "runError": {
+                                          "code": "DisableUnconfirmed",
+                                          "message": "Account state could not be confirmed disabled. No session revocation attempted; investigate."
+                                        }
+                                      },
+                                      "runAfter": {}
+                                    }
+                                  }
+                                },
+                                "runAfter": {
+                                  "Verify_Disabled": [
+                                    "Succeeded"
+                                  ]
+                                }
+                              }
+                            },
+                            "else": {
+                              "actions": {
+                                "Target_Ineligible": {
+                                  "type": "Terminate",
+                                  "inputs": {
+                                    "runStatus": "Failed",
+                                    "runError": {
+                                      "code": "TargetIneligible",
+                                      "message": "Target identity mismatch, non-member or synchronized account; no writes performed."
+                                    }
+                                  },
+                                  "runAfter": {}
+                                }
+                              }
+                            },
+                            "runAfter": {
+                              "Read_Target": [
+                                "Succeeded"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Approval_Denied": {
+                        "type": "Compose",
+                        "inputs": "Rejected, expired or unverifiable approval; no Graph calls.",
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Request_Approval": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Approval_Failure": {
+                  "type": "Compose",
+                  "inputs": "Approval action failed or timed out. No account changes.",
+                  "runAfter": {
+                    "Request_Approval": [
+                      "Failed",
+                      "TimedOut",
+                      "Skipped"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Request_Denied": {
+                    "type": "Compose",
+                    "inputs": "Target not authorized or protected, or approval configuration invalid. No approval or Graph call.",
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {
+                "Target_ID": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "$connections": {
+            "value": {
+              "office365": {
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'office365')]",
+                "connectionId": "[resourceId('Microsoft.Web/connections', parameters('office365ConnectionName'))]",
+                "connectionName": "[parameters('office365ConnectionName')]"
+              }
+            }
+          },
+          "dryRun": {
+            "value": "[parameters('dryRun')]"
+          },
+          "allowedLabUserIds": {
+            "value": "[parameters('allowedLabUserIds')]"
+          },
+          "protectedUserIds": {
+            "value": "[parameters('protectedUserIds')]"
+          },
+          "approverEmail": {
+            "value": "[parameters('approverEmail')]"
+          },
+          "approverObjectId": {
+            "value": "[parameters('approverObjectId')]"
+          },
+          "tenantId": {
+            "value": "[parameters('tenantId')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}

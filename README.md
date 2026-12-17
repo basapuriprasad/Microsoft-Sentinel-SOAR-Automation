@@ -9,6 +9,7 @@ A collection of independently recreated security orchestration, automation and r
 | Project | Objective | Status |
 |---|---|---|
 | [01 — IP reputation enrichment](playbooks/01-ip-reputation-enrichment/README.md) | Retrieve VirusTotal and AbuseIPDB reputation for approved IPs | Template authored; lab validation pending |
+| [02 — Compromised user response](playbooks/02-compromised-user-response/README.md) | Verified human approval, account disablement and session revocation for authorized lab users | Template authored; lab validation pending |
 
 ## Engineering approach
 
