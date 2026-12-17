@@ -1,0 +1,218 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-ip-reputation-lab"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "virusTotalApiKey": {
+      "type": "secureString"
+    },
+    "abuseIpdbApiKey": {
+      "type": "secureString"
+    },
+    "approvedPublicIps": {
+      "type": "array",
+      "defaultValue": []
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Enabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "virusTotalApiKey": {
+              "type": "SecureString"
+            },
+            "abuseIpdbApiKey": {
+              "type": "SecureString"
+            },
+            "approvedPublicIps": {
+              "type": "Array",
+              "defaultValue": []
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ip": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ip"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "actions": {
+            "Approved_IP": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@contains(parameters('approvedPublicIps'), trim(coalesce(triggerBody()?['ip'], '')))",
+                      true
+                    ]
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(coalesce(triggerBody()?['ip'], ''))",
+                        ""
+                      ]
+                    }
+                  }
+                ]
+              },
+              "actions": {
+                "VirusTotal": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "@concat('https://www.virustotal.com/api/v3/ip_addresses/', encodeUriComponent(trim(triggerBody()?['ip'])))",
+                    "headers": {
+                      "x-apikey": "@parameters('virusTotalApiKey')",
+                      "Accept": "application/json"
+                    },
+                    "retryPolicy": {
+                      "type": "none"
+                    }
+                  },
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs",
+                        "outputs"
+                      ]
+                    }
+                  },
+                  "runAfter": {}
+                },
+                "AbuseIPDB": {
+                  "type": "Http",
+                  "inputs": {
+                    "method": "GET",
+                    "uri": "https://api.abuseipdb.com/api/v2/check",
+                    "headers": {
+                      "Key": "@parameters('abuseIpdbApiKey')",
+                      "Accept": "application/json"
+                    },
+                    "queries": {
+                      "ipAddress": "@trim(triggerBody()?['ip'])",
+                      "maxAgeInDays": "90"
+                    },
+                    "retryPolicy": {
+                      "type": "none"
+                    }
+                  },
+                  "runtimeConfiguration": {
+                    "secureData": {
+                      "properties": [
+                        "inputs",
+                        "outputs"
+                      ]
+                    }
+                  },
+                  "runAfter": {}
+                },
+                "Return_Findings": {
+                  "type": "Response",
+                  "kind": "Http",
+                  "inputs": {
+                    "statusCode": 200,
+                    "body": {
+                      "ip": "@trim(triggerBody()?['ip'])",
+                      "virusTotal": {
+                        "status": "@actions('VirusTotal')?['status']",
+                        "malicious": "@if(equals(actions('VirusTotal')?['status'], 'Succeeded'), body('VirusTotal')?['data']?['attributes']?['last_analysis_stats']?['malicious'], null)",
+                        "suspicious": "@if(equals(actions('VirusTotal')?['status'], 'Succeeded'), body('VirusTotal')?['data']?['attributes']?['last_analysis_stats']?['suspicious'], null)"
+                      },
+                      "abuseIpdb": {
+                        "status": "@actions('AbuseIPDB')?['status']",
+                        "confidenceScore": "@if(equals(actions('AbuseIPDB')?['status'], 'Succeeded'), body('AbuseIPDB')?['data']?['abuseConfidenceScore'], null)",
+                        "totalReports": "@if(equals(actions('AbuseIPDB')?['status'], 'Succeeded'), body('AbuseIPDB')?['data']?['totalReports'], null)"
+                      },
+                      "disposition": "Analyst review required; no automated blocking"
+                    }
+                  },
+                  "runAfter": {
+                    "VirusTotal": [
+                      "Succeeded",
+                      "Failed",
+                      "Skipped",
+                      "TimedOut"
+                    ],
+                    "AbuseIPDB": [
+                      "Succeeded",
+                      "Failed",
+                      "Skipped",
+                      "TimedOut"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Reject_IP": {
+                    "type": "Response",
+                    "kind": "Http",
+                    "inputs": {
+                      "statusCode": 400,
+                      "body": {
+                        "error": "IP is not on the approved lookup list. No external lookup performed."
+                      }
+                    },
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {}
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "virusTotalApiKey": {
+            "value": "[parameters('virusTotalApiKey')]"
+          },
+          "abuseIpdbApiKey": {
+            "value": "[parameters('abuseIpdbApiKey')]"
+          },
+          "approvedPublicIps": {
+            "value": "[parameters('approvedPublicIps')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}
