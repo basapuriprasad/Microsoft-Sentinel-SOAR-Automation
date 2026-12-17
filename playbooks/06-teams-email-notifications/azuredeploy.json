@@ -1,0 +1,405 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-soc-notifications"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "teamsConnectionName": {
+      "type": "string"
+    },
+    "office365ConnectionName": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "bool",
+      "defaultValue": true
+    },
+    "teamId": {
+      "type": "string"
+    },
+    "channelId": {
+      "type": "string"
+    },
+    "socEmail": {
+      "type": "string"
+    },
+    "workspaceLabel": {
+      "type": "string",
+      "defaultValue": "SOC workspace"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "dryRun": {
+              "type": "Bool",
+              "defaultValue": true
+            },
+            "teamId": {
+              "type": "String"
+            },
+            "channelId": {
+              "type": "String"
+            },
+            "socEmail": {
+              "type": "String"
+            },
+            "workspaceLabel": {
+              "type": "String",
+              "defaultValue": "SOC workspace"
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "incidentNumber": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "severity": {
+                      "type": "string",
+                      "enum": [
+                        "High",
+                        "Medium"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "incidentNumber",
+                    "severity"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "runs": 1
+                }
+              }
+            }
+          },
+          "actions": {
+            "Validate_Request": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@isInt(string(triggerBody()?['incidentNumber']))",
+                      true
+                    ]
+                  },
+                  {
+                    "or": [
+                      {
+                        "equals": [
+                          "@triggerBody()?['severity']",
+                          "High"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@triggerBody()?['severity']",
+                          "Medium"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('teamId'))",
+                        ""
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('channelId'))",
+                        ""
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('socEmail'))",
+                        ""
+                      ]
+                    }
+                  }
+                ]
+              },
+              "actions": {
+                "Check_Number": {
+                  "type": "If",
+                  "expression": {
+                    "greater": [
+                      "@int(triggerBody()?['incidentNumber'])",
+                      0
+                    ]
+                  },
+                  "actions": {
+                    "Safe_Workspace": {
+                      "type": "Compose",
+                      "inputs": "@replace(replace(replace(parameters('workspaceLabel'), '&', '&amp;'), '<', '&lt;'), '>', '&gt;')",
+                      "runAfter": {}
+                    },
+                    "Build_Message": {
+                      "type": "Compose",
+                      "inputs": "@concat('<p><strong>SOC incident notification</strong></p><p>Workspace: ', outputs('Safe_Workspace'), '<br>Incident number: ', string(int(triggerBody()?['incidentNumber'])), '<br>Severity: ', triggerBody()?['severity'], '<br>Notification UTC: ', utcNow(), '</p><p>Open Microsoft Defender or Sentinel to review the incident and assign an owner. Do not reply with sensitive incident data.</p>')",
+                      "runAfter": {
+                        "Safe_Workspace": [
+                          "Succeeded"
+                        ]
+                      }
+                    },
+                    "Dry_Run": {
+                      "type": "If",
+                      "expression": {
+                        "equals": [
+                          "@parameters('dryRun')",
+                          true
+                        ]
+                      },
+                      "actions": {
+                        "Simulate": {
+                          "type": "Response",
+                          "kind": "Http",
+                          "inputs": {
+                            "statusCode": 200,
+                            "body": {
+                              "result": "DryRun",
+                              "teams": "WouldSend",
+                              "email": "@if(equals(triggerBody()?['severity'], 'High'), 'WouldSend', 'NotRequired')",
+                              "incidentNumber": "@triggerBody()?['incidentNumber']"
+                            }
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Post_Teams": {
+                            "type": "ApiConnection",
+                            "inputs": {
+                              "host": {
+                                "connection": {
+                                  "name": "@parameters('$connections')['teams']['connectionId']"
+                                }
+                              },
+                              "method": "post",
+                              "path": "/beta/teams/conversation/message/poster/@{encodeURIComponent('User')}/location/@{encodeURIComponent('Channel')}",
+                              "body": {
+                                "recipient": {
+                                  "groupId": "@parameters('teamId')",
+                                  "channelId": "@parameters('channelId')"
+                                },
+                                "messageBody": "@outputs('Build_Message')"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Route_Email": {
+                            "type": "If",
+                            "expression": {
+                              "equals": [
+                                "@triggerBody()?['severity']",
+                                "High"
+                              ]
+                            },
+                            "actions": {
+                              "Send_Email": {
+                                "type": "ApiConnection",
+                                "inputs": {
+                                  "host": {
+                                    "connection": {
+                                      "name": "@parameters('$connections')['office365']['connectionId']"
+                                    }
+                                  },
+                                  "method": "post",
+                                  "path": "/v2/Mail",
+                                  "body": {
+                                    "To": "@parameters('socEmail')",
+                                    "Subject": "@concat('[SOC] High severity incident #', string(triggerBody()?['incidentNumber']))",
+                                    "Body": "@outputs('Build_Message')",
+                                    "Importance": "High"
+                                  },
+                                  "retryPolicy": {
+                                    "type": "none"
+                                  }
+                                },
+                                "runtimeConfiguration": {
+                                  "secureData": {
+                                    "properties": [
+                                      "inputs",
+                                      "outputs"
+                                    ]
+                                  }
+                                },
+                                "runAfter": {}
+                              }
+                            },
+                            "else": {
+                              "actions": {
+                                "Skip_Email": {
+                                  "type": "Compose",
+                                  "inputs": "Email not required for Medium severity",
+                                  "runAfter": {}
+                                }
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Report_Outcome": {
+                            "type": "Response",
+                            "kind": "Http",
+                            "inputs": {
+                              "statusCode": "@if(and(equals(actions('Post_Teams')?['status'], 'Succeeded'), or(equals(triggerBody()?['severity'], 'Medium'), equals(actions('Send_Email')?['status'], 'Succeeded'))), 200, if(or(equals(actions('Post_Teams')?['status'], 'Succeeded'), equals(actions('Send_Email')?['status'], 'Succeeded')), 207, 502))",
+                              "body": {
+                                "incidentNumber": "@triggerBody()?['incidentNumber']",
+                                "severity": "@triggerBody()?['severity']",
+                                "teams": "@actions('Post_Teams')?['status']",
+                                "email": "@if(equals(triggerBody()?['severity'], 'Medium'), 'NotRequired', coalesce(actions('Send_Email')?['status'], 'Unknown'))",
+                                "note": "Connector acceptance is not recipient delivery or analyst acknowledgement."
+                              }
+                            },
+                            "runAfter": {
+                              "Post_Teams": [
+                                "Succeeded",
+                                "Failed",
+                                "Skipped",
+                                "TimedOut"
+                              ],
+                              "Route_Email": [
+                                "Succeeded",
+                                "Failed",
+                                "Skipped",
+                                "TimedOut"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {
+                        "Build_Message": [
+                          "Succeeded"
+                        ]
+                      }
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Reject_Number": {
+                        "type": "Response",
+                        "kind": "Http",
+                        "inputs": {
+                          "statusCode": 400,
+                          "body": {
+                            "error": "Invalid incident number."
+                          }
+                        },
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": {
+                "actions": {
+                  "Reject_Request": {
+                    "type": "Response",
+                    "kind": "Http",
+                    "inputs": {
+                      "statusCode": 400,
+                      "body": {
+                        "error": "Invalid incident severity, incident number or destination configuration."
+                      }
+                    },
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {}
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "$connections": {
+            "value": {
+              "teams": {
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'teams')]",
+                "connectionId": "[resourceId('Microsoft.Web/connections', parameters('teamsConnectionName'))]",
+                "connectionName": "[parameters('teamsConnectionName')]"
+              },
+              "office365": {
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'office365')]",
+                "connectionId": "[resourceId('Microsoft.Web/connections', parameters('office365ConnectionName'))]",
+                "connectionName": "[parameters('office365ConnectionName')]"
+              }
+            }
+          },
+          "dryRun": {
+            "value": "[parameters('dryRun')]"
+          },
+          "teamId": {
+            "value": "[parameters('teamId')]"
+          },
+          "channelId": {
+            "value": "[parameters('channelId')]"
+          },
+          "socEmail": {
+            "value": "[parameters('socEmail')]"
+          },
+          "workspaceLabel": {
+            "value": "[parameters('workspaceLabel')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}
