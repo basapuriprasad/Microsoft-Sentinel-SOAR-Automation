@@ -1,4 +1,4 @@
-# 08 — Firewall Automation
+# 05 — Firewall Automation
 
 [← Portfolio](../../README.md) · [ARM template](azuredeploy.json) · [Deployment](deployment.md) · [Verification queries](verification.kql) · [Validation](validation.md) · [Rollback](rollback.md)
 

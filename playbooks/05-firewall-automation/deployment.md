@@ -32,7 +32,7 @@ Define the custom role at an appropriate assignable resource-group or subscripti
 ## Request contract
 
 ```json
-{"ip":"192.0.2.10","incidentReference":"LAB-IR-008"}
+{"ip":"192.0.2.10","incidentReference":"LAB-IR-005"}
 ```
 
 The example is reserved for documentation and must not be approved for live blocking. An empty allowlist rejects the request. Use a verified, controlled public destination for an authorized live test.

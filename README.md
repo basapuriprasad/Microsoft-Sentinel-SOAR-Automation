@@ -12,7 +12,7 @@ Security orchestration, automation and response (SOAR) workflows for Microsoft S
 | [02 — Compromised user response](playbooks/02-compromised-user-response/README.md) | Approval-based account disablement and session revocation for authorized lab users | [Test plan](playbooks/02-compromised-user-response/validation.md) |
 | [03 — Phishing incident response](playbooks/03-phishing-incident-response/README.md) | Automated email, attachment and URL-click investigation with analyst-controlled remediation | [Test plan](playbooks/03-phishing-incident-response/validation.md) |
 | [04 — Endpoint containment](playbooks/04-endpoint-containment/README.md) | Approval-based MDE device isolation, action status verification and recovery | [Test plan](playbooks/04-endpoint-containment/validation.md) |
-| [08 — Firewall automation](playbooks/08-firewall-automation/README.md) | Approval-based Azure Firewall destination IP blocking, change verification and rollback | [Test plan](playbooks/08-firewall-automation/validation.md) |
+| [05 — Firewall automation](playbooks/05-firewall-automation/README.md) | Approval-based Azure Firewall destination IP blocking, change verification and rollback | [Test plan](playbooks/05-firewall-automation/validation.md) |
 
 ## Engineering approach
 
