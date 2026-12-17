@@ -6,7 +6,7 @@
 
 Enrich a security incident with independent IP reputation signals from VirusTotal and AbuseIPDB. The sample separates a reusable HTTP-triggered enrichment worker from the Sentinel incident-triggered orchestration layer. It never blocks an address, changes firewall policy or closes an incident.
 
-**Status:** Original lab-oriented template candidate; JSON generated and reviewed, not deployed or executed. The Sentinel parent workflow is a documented manual integration, not an included deployable template.
+**Environment:** Azure Logic Apps (Consumption). Lab deployment and runtime testing are pending. Configure the Sentinel parent playbook separately.
 
 ## Architecture
 
@@ -43,7 +43,7 @@ The ARM template deploys only the worker (from D to I). The parent, IP approval 
 2. Paste the contents of azuredeploy.json, select a lab resource group, and enter the workflow name.
 3. Enter the two API keys via secure deployment parameters. Do not save a populated parameter file in Git. For persistent secret management, use Key Vault-backed deployment parameters or redesign the worker to retrieve secrets with managed identity.
 4. Leave approvedPublicIps empty for the initial rejection test. Add only explicitly authorized public IPs through a controlled redeployment.
-5. Review and deploy, then inspect the workflow definition and run history. Treat this as a candidate until Azure deployment validation and runtime tests pass.
+5. Validate the ARM deployment, inspect the workflow definition and run the test cases before enabling incident-driven enrichment.
 6. Retrieve the HTTP callback URL in the designer. It contains authorization material: keep it secret, restrict access, and use only from an authorized caller. For production, design stronger caller authentication and network/access restrictions.
 
 The system-assigned identity is provisioned for future extension. This worker does not need Sentinel roles and does not use its identity to authenticate to third-party APIs. The native Sentinel parent has separate RBAC requirements.
