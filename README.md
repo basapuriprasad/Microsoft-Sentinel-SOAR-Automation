@@ -11,6 +11,7 @@ Security orchestration, automation and response (SOAR) workflows for Microsoft S
 | [01 — IP reputation enrichment](playbooks/01-ip-reputation-enrichment/README.md) | Retrieve VirusTotal and AbuseIPDB reputation for approved IPs | [Test plan](playbooks/01-ip-reputation-enrichment/validation.md) |
 | [02 — Compromised user response](playbooks/02-compromised-user-response/README.md) | Approval-based account disablement and session revocation for authorized lab users | [Test plan](playbooks/02-compromised-user-response/validation.md) |
 | [03 — Phishing incident response](playbooks/03-phishing-incident-response/README.md) | Automated email, attachment and URL-click investigation with analyst-controlled remediation | [Test plan](playbooks/03-phishing-incident-response/validation.md) |
+| [04 — Endpoint containment](playbooks/04-endpoint-containment/README.md) | Approval-based MDE device isolation, action status verification and recovery | [Test plan](playbooks/04-endpoint-containment/validation.md) |
 
 ## Engineering approach
 

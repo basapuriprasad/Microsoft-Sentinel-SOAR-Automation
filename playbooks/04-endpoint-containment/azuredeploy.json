@@ -1,0 +1,687 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-endpoint-containment"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "office365ConnectionName": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "bool",
+      "defaultValue": true
+    },
+    "allowedDeviceIds": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "protectedDeviceIds": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "approvedDeviceGroupId": {
+      "type": "int",
+      "defaultValue": -1
+    },
+    "approverEmail": {
+      "type": "string"
+    },
+    "approverObjectId": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "mdeAudience": {
+      "type": "string",
+      "defaultValue": "https://api.securitycenter.microsoft.com",
+      "allowedValues": [
+        "https://api.securitycenter.microsoft.com",
+        "https://api.security.microsoft.com"
+      ]
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "dryRun": {
+              "type": "Bool",
+              "defaultValue": true
+            },
+            "allowedDeviceIds": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "protectedDeviceIds": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "approvedDeviceGroupId": {
+              "type": "Int",
+              "defaultValue": -1
+            },
+            "approverEmail": {
+              "type": "String"
+            },
+            "approverObjectId": {
+              "type": "String"
+            },
+            "tenantId": {
+              "type": "String"
+            },
+            "mdeAudience": {
+              "type": "String",
+              "defaultValue": "https://api.securitycenter.microsoft.com"
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deviceId": {
+                      "type": "string",
+                      "pattern": "^[0-9a-fA-F]{40}$"
+                    },
+                    "incidentReference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "deviceId",
+                    "incidentReference"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "runs": 1
+                }
+              }
+            }
+          },
+          "actions": {
+            "Device_ID": {
+              "type": "Compose",
+              "inputs": "@toLower(trim(triggerBody()?['deviceId']))",
+              "runAfter": {}
+            },
+            "Validate_Request": {
+              "type": "If",
+              "expression": {
+                "and": [
+                  {
+                    "equals": [
+                      "@length(outputs('Device_ID'))",
+                      40
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@contains(parameters('allowedDeviceIds'), outputs('Device_ID'))",
+                      true
+                    ]
+                  },
+                  {
+                    "equals": [
+                      "@contains(parameters('protectedDeviceIds'), outputs('Device_ID'))",
+                      false
+                    ]
+                  },
+                  {
+                    "greaterOrEquals": [
+                      "@parameters('approvedDeviceGroupId')",
+                      0
+                    ]
+                  },
+                  {
+                    "greater": [
+                      "@length(trim(coalesce(triggerBody()?['incidentReference'], '')))",
+                      0
+                    ]
+                  },
+                  {
+                    "lessOrEquals": [
+                      "@length(trim(coalesce(triggerBody()?['incidentReference'], '')))",
+                      128
+                    ]
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('approverEmail'))",
+                        ""
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('approverObjectId'))",
+                        ""
+                      ]
+                    }
+                  },
+                  {
+                    "not": {
+                      "equals": [
+                        "@trim(parameters('tenantId'))",
+                        ""
+                      ]
+                    }
+                  }
+                ]
+              },
+              "actions": {
+                "Approval_Time": {
+                  "type": "Compose",
+                  "inputs": "@utcNow()",
+                  "runAfter": {}
+                },
+                "Request_Approval": {
+                  "type": "ApiConnectionWebhook",
+                  "inputs": {
+                    "host": {
+                      "connection": {
+                        "name": "@parameters('$connections')['office365']['connectionId']"
+                      }
+                    },
+                    "path": "/approvalmail/$subscriptions",
+                    "body": {
+                      "NotificationUrl": "@{listCallbackUrl()}",
+                      "Message": {
+                        "To": "@parameters('approverEmail')",
+                        "Subject": "Endpoint isolation approval",
+                        "HeaderText": "Review device containment",
+                        "SelectionText": "Confirm device identity, incident scope, asset criticality and recovery access before approval.",
+                        "Options": "Approve, Reject",
+                        "Body": "@concat('Full isolation requested for MDE device ', encodeUriComponent(outputs('Device_ID')), '; incident ', encodeUriComponent(triggerBody()?['incidentReference']), '; dry run ', string(parameters('dryRun')), '. Approve only an authorized workstation after reviewing impact. Approval expires after 15 minutes.')",
+                        "Importance": "High",
+                        "ShowHTMLConfirmationDialog": true,
+                        "HideHTMLMessage": true,
+                        "UseOnlyHTMLMessage": false
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Approval_Time": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Check_Approval": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@body('Request_Approval')?['SelectedOption']",
+                          "Approve"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@toLower(coalesce(body('Request_Approval')?['UserId'], ''))",
+                          "@toLower(parameters('approverObjectId'))"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@toLower(coalesce(body('Request_Approval')?['UserTenantId'], ''))",
+                          "@toLower(parameters('tenantId'))"
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@toLower(coalesce(body('Request_Approval')?['UserEmailAddress'], ''))",
+                          "@toLower(parameters('approverEmail'))"
+                        ]
+                      },
+                      {
+                        "lessOrEquals": [
+                          "@ticks(utcNow())",
+                          "@ticks(addMinutes(outputs('Approval_Time'),15))"
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Dry_Run": {
+                      "type": "If",
+                      "expression": {
+                        "equals": [
+                          "@parameters('dryRun')",
+                          true
+                        ]
+                      },
+                      "actions": {
+                        "Simulation": {
+                          "type": "Compose",
+                          "inputs": {
+                            "result": "Approved dry run; no MDE API calls",
+                            "deviceId": "@outputs('Device_ID')",
+                            "incident": "@triggerBody()?['incidentReference']"
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Get_Device": {
+                            "type": "Http",
+                            "inputs": {
+                              "method": "GET",
+                              "uri": "@concat('https://api.security.microsoft.com/api/machines/', encodeUriComponent(outputs('Device_ID')))",
+                              "authentication": {
+                                "type": "ManagedServiceIdentity",
+                                "audience": "@parameters('mdeAudience')"
+                              },
+                              "retryPolicy": {
+                                "type": "none"
+                              }
+                            },
+                            "runtimeConfiguration": {
+                              "secureData": {
+                                "properties": [
+                                  "inputs",
+                                  "outputs"
+                                ]
+                              }
+                            },
+                            "runAfter": {}
+                          },
+                          "Confirm_Device": {
+                            "type": "If",
+                            "expression": {
+                              "and": [
+                                {
+                                  "equals": [
+                                    "@toLower(coalesce(body('Get_Device')?['id'], ''))",
+                                    "@outputs('Device_ID')"
+                                  ]
+                                },
+                                {
+                                  "equals": [
+                                    "@body('Get_Device')?['rbacGroupId']",
+                                    "@parameters('approvedDeviceGroupId')"
+                                  ]
+                                },
+                                {
+                                  "equals": [
+                                    "@toLower(coalesce(body('Get_Device')?['healthStatus'], ''))",
+                                    "active"
+                                  ]
+                                },
+                                {
+                                  "equals": [
+                                    "@toLower(coalesce(body('Get_Device')?['onboardingStatus'], body('Get_Device')?['onboardingstatus'], ''))",
+                                    "onboarded"
+                                  ]
+                                },
+                                {
+                                  "or": [
+                                    {
+                                      "equals": [
+                                        "@body('Get_Device')?['osPlatform']",
+                                        "Windows10"
+                                      ]
+                                    },
+                                    {
+                                      "equals": [
+                                        "@body('Get_Device')?['osPlatform']",
+                                        "Windows11"
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "lessOrEquals": [
+                                    "@ticks(utcNow())",
+                                    "@ticks(addMinutes(outputs('Approval_Time'),15))"
+                                  ]
+                                }
+                              ]
+                            },
+                            "actions": {
+                              "Submit_Isolation": {
+                                "type": "Http",
+                                "inputs": {
+                                  "method": "POST",
+                                  "uri": "@concat('https://api.security.microsoft.com/api/machines/', encodeUriComponent(outputs('Device_ID')), '/isolate')",
+                                  "authentication": {
+                                    "type": "ManagedServiceIdentity",
+                                    "audience": "@parameters('mdeAudience')"
+                                  },
+                                  "retryPolicy": {
+                                    "type": "none"
+                                  },
+                                  "headers": {
+                                    "Content-Type": "application/json"
+                                  },
+                                  "body": {
+                                    "Comment": "@concat('Approved isolation; incident ', encodeUriComponent(triggerBody()?['incidentReference']), '; workflow run ', workflow()?['run']?['name'])",
+                                    "IsolationType": "Full"
+                                  }
+                                },
+                                "runtimeConfiguration": {
+                                  "secureData": {
+                                    "properties": [
+                                      "inputs",
+                                      "outputs"
+                                    ]
+                                  }
+                                },
+                                "runAfter": {}
+                              },
+                              "Verify_Submission": {
+                                "type": "If",
+                                "expression": {
+                                  "and": [
+                                    {
+                                      "equals": [
+                                        "@outputs('Submit_Isolation')?['statusCode']",
+                                        201
+                                      ]
+                                    },
+                                    {
+                                      "equals": [
+                                        "@toLower(coalesce(body('Submit_Isolation')?['machineId'], ''))",
+                                        "@outputs('Device_ID')"
+                                      ]
+                                    },
+                                    {
+                                      "equals": [
+                                        "@body('Submit_Isolation')?['type']",
+                                        "Isolate"
+                                      ]
+                                    },
+                                    {
+                                      "not": {
+                                        "equals": [
+                                          "@coalesce(body('Submit_Isolation')?['id'], '')",
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                },
+                                "actions": {
+                                  "Action_Reference": {
+                                    "type": "Compose",
+                                    "inputs": {
+                                      "actionId": "@body('Submit_Isolation')?['id']",
+                                      "deviceId": "@outputs('Device_ID')",
+                                      "incident": "@triggerBody()?['incidentReference']",
+                                      "initialStatus": "@body('Submit_Isolation')?['status']",
+                                      "reviewer": "@parameters('approverObjectId')",
+                                      "submittedUtc": "@utcNow()"
+                                    },
+                                    "runAfter": {}
+                                  },
+                                  "Wait_For_Status": {
+                                    "type": "Wait",
+                                    "inputs": {
+                                      "interval": {
+                                        "count": 30,
+                                        "unit": "Second"
+                                      }
+                                    },
+                                    "runAfter": {
+                                      "Action_Reference": [
+                                        "Succeeded"
+                                      ]
+                                    }
+                                  },
+                                  "Get_Action": {
+                                    "type": "Http",
+                                    "inputs": {
+                                      "method": "GET",
+                                      "uri": "@concat('https://api.security.microsoft.com/api/machineactions/', encodeUriComponent(body('Submit_Isolation')?['id']))",
+                                      "authentication": {
+                                        "type": "ManagedServiceIdentity",
+                                        "audience": "@parameters('mdeAudience')"
+                                      },
+                                      "retryPolicy": {
+                                        "type": "none"
+                                      }
+                                    },
+                                    "runtimeConfiguration": {
+                                      "secureData": {
+                                        "properties": [
+                                          "inputs",
+                                          "outputs"
+                                        ]
+                                      }
+                                    },
+                                    "runAfter": {
+                                      "Wait_For_Status": [
+                                        "Succeeded"
+                                      ]
+                                    }
+                                  },
+                                  "Confirm_Action": {
+                                    "type": "If",
+                                    "expression": {
+                                      "and": [
+                                        {
+                                          "equals": [
+                                            "@body('Get_Action')?['id']",
+                                            "@body('Submit_Isolation')?['id']"
+                                          ]
+                                        },
+                                        {
+                                          "equals": [
+                                            "@toLower(coalesce(body('Get_Action')?['machineId'], ''))",
+                                            "@outputs('Device_ID')"
+                                          ]
+                                        },
+                                        {
+                                          "equals": [
+                                            "@body('Get_Action')?['type']",
+                                            "Isolate"
+                                          ]
+                                        }
+                                      ]
+                                    },
+                                    "actions": {
+                                      "Record_Status": {
+                                        "type": "Compose",
+                                        "inputs": {
+                                          "actionId": "@body('Get_Action')?['id']",
+                                          "deviceId": "@outputs('Device_ID')",
+                                          "status": "@body('Get_Action')?['status']",
+                                          "incident": "@triggerBody()?['incidentReference']",
+                                          "checkedUtc": "@utcNow()",
+                                          "note": "Only Succeeded confirms completed isolation. Other statuses require follow-up."
+                                        },
+                                        "runAfter": {}
+                                      }
+                                    },
+                                    "else": {
+                                      "actions": {
+                                        "Mismatch": {
+                                          "type": "Terminate",
+                                          "inputs": {
+                                            "runStatus": "Failed",
+                                            "runError": {
+                                              "code": "MismatchedAction",
+                                              "message": "Action does not match target; inspect Defender Action center."
+                                            }
+                                          },
+                                          "runAfter": {}
+                                        }
+                                      }
+                                    },
+                                    "runAfter": {
+                                      "Get_Action": [
+                                        "Succeeded"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "else": {
+                                  "actions": {
+                                    "Unconfirmed_Submission": {
+                                      "type": "Terminate",
+                                      "inputs": {
+                                        "runStatus": "Failed",
+                                        "runError": {
+                                          "code": "UnconfirmedSubmission",
+                                          "message": "Check Action center before retrying."
+                                        }
+                                      },
+                                      "runAfter": {}
+                                    }
+                                  }
+                                },
+                                "runAfter": {
+                                  "Submit_Isolation": [
+                                    "Succeeded"
+                                  ]
+                                }
+                              }
+                            },
+                            "else": {
+                              "actions": {
+                                "Ineligible_Device": {
+                                  "type": "Terminate",
+                                  "inputs": {
+                                    "runStatus": "Failed",
+                                    "runError": {
+                                      "code": "IneligibleDevice",
+                                      "message": "Device or approval validation failed; no isolation requested."
+                                    }
+                                  },
+                                  "runAfter": {}
+                                }
+                              }
+                            },
+                            "runAfter": {
+                              "Get_Device": [
+                                "Succeeded"
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Approval_Denied": {
+                        "type": "Compose",
+                        "inputs": "Rejected, expired or unverifiable approval; no device actions.",
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Request_Approval": [
+                      "Succeeded"
+                    ]
+                  }
+                },
+                "Approval_Error": {
+                  "type": "Compose",
+                  "inputs": "Approval failed or timed out; no device actions.",
+                  "runAfter": {
+                    "Request_Approval": [
+                      "Failed",
+                      "TimedOut",
+                      "Skipped"
+                    ]
+                  }
+                }
+              },
+              "else": {
+                "actions": {
+                  "Rejected": {
+                    "type": "Compose",
+                    "inputs": "Device outside authorized scope or incomplete configuration; no approval or MDE calls.",
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {
+                "Device_ID": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "$connections": {
+            "value": {
+              "office365": {
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'office365')]",
+                "connectionId": "[resourceId('Microsoft.Web/connections', parameters('office365ConnectionName'))]",
+                "connectionName": "[parameters('office365ConnectionName')]"
+              }
+            }
+          },
+          "dryRun": {
+            "value": "[parameters('dryRun')]"
+          },
+          "allowedDeviceIds": {
+            "value": "[parameters('allowedDeviceIds')]"
+          },
+          "protectedDeviceIds": {
+            "value": "[parameters('protectedDeviceIds')]"
+          },
+          "approvedDeviceGroupId": {
+            "value": "[parameters('approvedDeviceGroupId')]"
+          },
+          "approverEmail": {
+            "value": "[parameters('approverEmail')]"
+          },
+          "approverObjectId": {
+            "value": "[parameters('approverObjectId')]"
+          },
+          "tenantId": {
+            "value": "[parameters('tenantId')]"
+          },
+          "mdeAudience": {
+            "value": "[parameters('mdeAudience')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}
