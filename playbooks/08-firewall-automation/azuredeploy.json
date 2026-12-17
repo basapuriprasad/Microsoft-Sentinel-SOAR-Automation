@@ -1,0 +1,904 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "playbookName": {
+      "type": "string",
+      "defaultValue": "soar-firewall-ip-block"
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "office365ConnectionName": {
+      "type": "string"
+    },
+    "dryRun": {
+      "type": "bool",
+      "defaultValue": true
+    },
+    "approvedIps": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "protectedIps": {
+      "type": "array",
+      "defaultValue": []
+    },
+    "ipGroupResourceId": {
+      "type": "string"
+    },
+    "expectedPolicyId": {
+      "type": "string"
+    },
+    "approverEmail": {
+      "type": "string"
+    },
+    "approverObjectId": {
+      "type": "string"
+    },
+    "tenantId": {
+      "type": "string"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Logic/workflows",
+      "apiVersion": "2019-05-01",
+      "name": "[parameters('playbookName')]",
+      "location": "[parameters('location')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "state": "Disabled",
+        "definition": {
+          "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+          "contentVersion": "1.0.0.0",
+          "parameters": {
+            "$connections": {
+              "type": "Object",
+              "defaultValue": {}
+            },
+            "dryRun": {
+              "type": "Bool",
+              "defaultValue": true
+            },
+            "approvedIps": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "protectedIps": {
+              "type": "Array",
+              "defaultValue": []
+            },
+            "ipGroupResourceId": {
+              "type": "String"
+            },
+            "expectedPolicyId": {
+              "type": "String"
+            },
+            "approverEmail": {
+              "type": "String"
+            },
+            "approverObjectId": {
+              "type": "String"
+            },
+            "tenantId": {
+              "type": "String"
+            }
+          },
+          "triggers": {
+            "manual": {
+              "type": "Request",
+              "kind": "Http",
+              "inputs": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ip": {
+                      "type": "string",
+                      "pattern": "^[0-9]{1,3}(\\.[0-9]{1,3}){3}$"
+                    },
+                    "incidentReference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "ip",
+                    "incidentReference"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "runtimeConfiguration": {
+                "concurrency": {
+                  "runs": 1
+                }
+              }
+            }
+          },
+          "actions": {
+            "Target_IP": {
+              "type": "Compose",
+              "inputs": "@trim(coalesce(triggerBody()?['ip'], ''))",
+              "runAfter": {}
+            },
+            "Octets": {
+              "type": "Compose",
+              "inputs": "@split(outputs('Target_IP'), '.')",
+              "runAfter": {
+                "Target_IP": [
+                  "Succeeded"
+                ]
+              }
+            },
+            "Check_Length": {
+              "type": "If",
+              "expression": {
+                "equals": [
+                  "@length(outputs('Octets'))",
+                  4
+                ]
+              },
+              "actions": {
+                "Check_Integer": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@isInt(outputs('Octets')[0])",
+                          true
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@isInt(outputs('Octets')[1])",
+                          true
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@isInt(outputs('Octets')[2])",
+                          true
+                        ]
+                      },
+                      {
+                        "equals": [
+                          "@isInt(outputs('Octets')[3])",
+                          true
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Check_Range": {
+                      "type": "If",
+                      "expression": {
+                        "and": [
+                          {
+                            "greaterOrEquals": [
+                              "@int(outputs('Octets')[0])",
+                              0
+                            ]
+                          },
+                          {
+                            "lessOrEquals": [
+                              "@int(outputs('Octets')[0])",
+                              255
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@outputs('Octets')[0]",
+                              "@string(int(outputs('Octets')[0]))"
+                            ]
+                          },
+                          {
+                            "greaterOrEquals": [
+                              "@int(outputs('Octets')[1])",
+                              0
+                            ]
+                          },
+                          {
+                            "lessOrEquals": [
+                              "@int(outputs('Octets')[1])",
+                              255
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@outputs('Octets')[1]",
+                              "@string(int(outputs('Octets')[1]))"
+                            ]
+                          },
+                          {
+                            "greaterOrEquals": [
+                              "@int(outputs('Octets')[2])",
+                              0
+                            ]
+                          },
+                          {
+                            "lessOrEquals": [
+                              "@int(outputs('Octets')[2])",
+                              255
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@outputs('Octets')[2]",
+                              "@string(int(outputs('Octets')[2]))"
+                            ]
+                          },
+                          {
+                            "greaterOrEquals": [
+                              "@int(outputs('Octets')[3])",
+                              0
+                            ]
+                          },
+                          {
+                            "lessOrEquals": [
+                              "@int(outputs('Octets')[3])",
+                              255
+                            ]
+                          },
+                          {
+                            "equals": [
+                              "@outputs('Octets')[3]",
+                              "@string(int(outputs('Octets')[3]))"
+                            ]
+                          }
+                        ]
+                      },
+                      "actions": {
+                        "Validate_Scope": {
+                          "type": "If",
+                          "expression": {
+                            "and": [
+                              {
+                                "equals": [
+                                  "@contains(parameters('approvedIps'), outputs('Target_IP'))",
+                                  true
+                                ]
+                              },
+                              {
+                                "equals": [
+                                  "@contains(parameters('protectedIps'), outputs('Target_IP'))",
+                                  false
+                                ]
+                              },
+                              {
+                                "greater": [
+                                  "@length(trim(coalesce(triggerBody()?['incidentReference'], '')))",
+                                  0
+                                ]
+                              },
+                              {
+                                "lessOrEquals": [
+                                  "@length(trim(coalesce(triggerBody()?['incidentReference'], '')))",
+                                  128
+                                ]
+                              },
+                              {
+                                "equals": [
+                                  "@startsWith(toLower(parameters('ipGroupResourceId')), '/subscriptions/')",
+                                  true
+                                ]
+                              },
+                              {
+                                "equals": [
+                                  "@contains(toLower(parameters('ipGroupResourceId')), '/providers/microsoft.network/ipgroups/')",
+                                  true
+                                ]
+                              },
+                              {
+                                "equals": [
+                                  "@contains(toLower(parameters('expectedPolicyId')), '/providers/microsoft.network/firewallpolicies/')",
+                                  true
+                                ]
+                              },
+                              {
+                                "not": {
+                                  "equals": [
+                                    "@trim(parameters('approverEmail'))",
+                                    ""
+                                  ]
+                                }
+                              },
+                              {
+                                "not": {
+                                  "equals": [
+                                    "@trim(parameters('approverObjectId'))",
+                                    ""
+                                  ]
+                                }
+                              },
+                              {
+                                "not": {
+                                  "equals": [
+                                    "@trim(parameters('tenantId'))",
+                                    ""
+                                  ]
+                                }
+                              }
+                            ]
+                          },
+                          "actions": {
+                            "Approval_Time": {
+                              "type": "Compose",
+                              "inputs": "@utcNow()",
+                              "runAfter": {}
+                            },
+                            "Request_Approval": {
+                              "type": "ApiConnectionWebhook",
+                              "inputs": {
+                                "host": {
+                                  "connection": {
+                                    "name": "@parameters('$connections')['office365']['connectionId']"
+                                  }
+                                },
+                                "path": "/approvalmail/$subscriptions",
+                                "body": {
+                                  "NotificationUrl": "@{listCallbackUrl()}",
+                                  "Message": {
+                                    "To": "@parameters('approverEmail')",
+                                    "Subject": "Firewall IP block approval",
+                                    "HeaderText": "Review outbound firewall containment",
+                                    "SelectionText": "Verify the destination IP, incident evidence, ownership, protected services and firewall impact.",
+                                    "Options": "Approve, Reject",
+                                    "Body": "@concat('Request: add destination IPv4 ', encodeUriComponent(outputs('Target_IP')), ' to dedicated Azure Firewall deny IP Group. Incident: ', encodeUriComponent(triggerBody()?['incidentReference']), '. Dry run: ', string(parameters('dryRun')), '. Confirm the address is public, approved for blocking, and not shared critical infrastructure. Approval valid for 15 minutes.')",
+                                    "Importance": "High",
+                                    "ShowHTMLConfirmationDialog": true,
+                                    "HideHTMLMessage": true,
+                                    "UseOnlyHTMLMessage": false
+                                  }
+                                }
+                              },
+                              "runAfter": {
+                                "Approval_Time": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Check_Approval": {
+                              "type": "If",
+                              "expression": {
+                                "and": [
+                                  {
+                                    "equals": [
+                                      "@body('Request_Approval')?['SelectedOption']",
+                                      "Approve"
+                                    ]
+                                  },
+                                  {
+                                    "equals": [
+                                      "@toLower(coalesce(body('Request_Approval')?['UserId'], ''))",
+                                      "@toLower(parameters('approverObjectId'))"
+                                    ]
+                                  },
+                                  {
+                                    "equals": [
+                                      "@toLower(coalesce(body('Request_Approval')?['UserTenantId'], ''))",
+                                      "@toLower(parameters('tenantId'))"
+                                    ]
+                                  },
+                                  {
+                                    "equals": [
+                                      "@toLower(coalesce(body('Request_Approval')?['UserEmailAddress'], ''))",
+                                      "@toLower(parameters('approverEmail'))"
+                                    ]
+                                  },
+                                  {
+                                    "lessOrEquals": [
+                                      "@ticks(utcNow())",
+                                      "@ticks(addMinutes(outputs('Approval_Time'),15))"
+                                    ]
+                                  }
+                                ]
+                              },
+                              "actions": {
+                                "Dry_Run": {
+                                  "type": "If",
+                                  "expression": {
+                                    "equals": [
+                                      "@parameters('dryRun')",
+                                      true
+                                    ]
+                                  },
+                                  "actions": {
+                                    "Simulation": {
+                                      "type": "Compose",
+                                      "inputs": {
+                                        "result": "Approved dry run; no ARM calls",
+                                        "ip": "@outputs('Target_IP')",
+                                        "incident": "@triggerBody()?['incidentReference']"
+                                      },
+                                      "runAfter": {}
+                                    }
+                                  },
+                                  "else": {
+                                    "actions": {
+                                      "Read_Group": {
+                                        "type": "Http",
+                                        "inputs": {
+                                          "method": "GET",
+                                          "uri": "@concat('https://management.azure.com', parameters('ipGroupResourceId'), '?api-version=2025-05-01')",
+                                          "authentication": {
+                                            "type": "ManagedServiceIdentity",
+                                            "audience": "https://management.azure.com/"
+                                          },
+                                          "retryPolicy": {
+                                            "type": "none"
+                                          }
+                                        },
+                                        "runtimeConfiguration": {
+                                          "secureData": {
+                                            "properties": [
+                                              "inputs",
+                                              "outputs"
+                                            ]
+                                          }
+                                        },
+                                        "runAfter": {}
+                                      },
+                                      "Check_Group": {
+                                        "type": "If",
+                                        "expression": {
+                                          "and": [
+                                            {
+                                              "equals": [
+                                                "@toLower(coalesce(body('Read_Group')?['id'], ''))",
+                                                "@toLower(parameters('ipGroupResourceId'))"
+                                              ]
+                                            },
+                                            {
+                                              "equals": [
+                                                "@body('Read_Group')?['properties']?['provisioningState']",
+                                                "Succeeded"
+                                              ]
+                                            },
+                                            {
+                                              "equals": [
+                                                "@body('Read_Group')?['tags']?['soarPurpose']",
+                                                "destination-deny"
+                                              ]
+                                            },
+                                            {
+                                              "equals": [
+                                                "@length(coalesce(body('Read_Group')?['properties']?['firewallPolicies'], json('[]')))",
+                                                1
+                                              ]
+                                            },
+                                            {
+                                              "equals": [
+                                                "@toLower(coalesce(first(body('Read_Group')?['properties']?['firewallPolicies'])?['id'], ''))",
+                                                "@toLower(parameters('expectedPolicyId'))"
+                                              ]
+                                            },
+                                            {
+                                              "equals": [
+                                                "@length(coalesce(body('Read_Group')?['properties']?['firewalls'], json('[]')))",
+                                                0
+                                              ]
+                                            },
+                                            {
+                                              "not": {
+                                                "equals": [
+                                                  "@body('Read_Group')?['properties']?['ipAddresses']",
+                                                  null
+                                                ]
+                                              }
+                                            },
+                                            {
+                                              "lessOrEquals": [
+                                                "@ticks(utcNow())",
+                                                "@ticks(addMinutes(outputs('Approval_Time'),15))"
+                                              ]
+                                            }
+                                          ]
+                                        },
+                                        "actions": {
+                                          "Check_Membership": {
+                                            "type": "If",
+                                            "expression": {
+                                              "or": [
+                                                {
+                                                  "equals": [
+                                                    "@contains(body('Read_Group')?['properties']?['ipAddresses'], outputs('Target_IP'))",
+                                                    true
+                                                  ]
+                                                },
+                                                {
+                                                  "equals": [
+                                                    "@contains(body('Read_Group')?['properties']?['ipAddresses'], concat(outputs('Target_IP'), '/32'))",
+                                                    true
+                                                  ]
+                                                }
+                                              ]
+                                            },
+                                            "actions": {
+                                              "No_Change": {
+                                                "type": "Compose",
+                                                "inputs": {
+                                                  "result": "Exact address already present; no write",
+                                                  "ip": "@outputs('Target_IP')"
+                                                },
+                                                "runAfter": {}
+                                              }
+                                            },
+                                            "else": {
+                                              "actions": {
+                                                "Desired_List": {
+                                                  "type": "Compose",
+                                                  "inputs": "@union(body('Read_Group')?['properties']?['ipAddresses'], createArray(concat(outputs('Target_IP'), '/32')))",
+                                                  "runAfter": {}
+                                                },
+                                                "Recheck_Group": {
+                                                  "type": "Http",
+                                                  "inputs": {
+                                                    "method": "GET",
+                                                    "uri": "@concat('https://management.azure.com', parameters('ipGroupResourceId'), '?api-version=2025-05-01')",
+                                                    "authentication": {
+                                                      "type": "ManagedServiceIdentity",
+                                                      "audience": "https://management.azure.com/"
+                                                    },
+                                                    "retryPolicy": {
+                                                      "type": "none"
+                                                    }
+                                                  },
+                                                  "runtimeConfiguration": {
+                                                    "secureData": {
+                                                      "properties": [
+                                                        "inputs",
+                                                        "outputs"
+                                                      ]
+                                                    }
+                                                  },
+                                                  "runAfter": {
+                                                    "Desired_List": [
+                                                      "Succeeded"
+                                                    ]
+                                                  }
+                                                },
+                                                "Compare_Snapshot": {
+                                                  "type": "If",
+                                                  "expression": {
+                                                    "and": [
+                                                      {
+                                                        "not": {
+                                                          "equals": [
+                                                            "@coalesce(body('Read_Group')?['etag'], '')",
+                                                            ""
+                                                          ]
+                                                        }
+                                                      },
+                                                      {
+                                                        "equals": [
+                                                          "@body('Recheck_Group')?['etag']",
+                                                          "@body('Read_Group')?['etag']"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "equals": [
+                                                          "@body('Recheck_Group')?['properties']?['provisioningState']",
+                                                          "Succeeded"
+                                                        ]
+                                                      },
+                                                      {
+                                                        "lessOrEquals": [
+                                                          "@ticks(utcNow())",
+                                                          "@ticks(addMinutes(outputs('Approval_Time'),15))"
+                                                        ]
+                                                      }
+                                                    ]
+                                                  },
+                                                  "actions": {
+                                                    "Update_Group": {
+                                                      "type": "Http",
+                                                      "inputs": {
+                                                        "method": "PUT",
+                                                        "uri": "@concat('https://management.azure.com', parameters('ipGroupResourceId'), '?api-version=2025-05-01')",
+                                                        "authentication": {
+                                                          "type": "ManagedServiceIdentity",
+                                                          "audience": "https://management.azure.com/"
+                                                        },
+                                                        "retryPolicy": {
+                                                          "type": "none"
+                                                        },
+                                                        "headers": {
+                                                          "Content-Type": "application/json"
+                                                        },
+                                                        "body": {
+                                                          "location": "@body('Recheck_Group')?['location']",
+                                                          "tags": "@coalesce(body('Recheck_Group')?['tags'], json('{}'))",
+                                                          "properties": {
+                                                            "ipAddresses": "@outputs('Desired_List')"
+                                                          }
+                                                        }
+                                                      },
+                                                      "runtimeConfiguration": {
+                                                        "secureData": {
+                                                          "properties": [
+                                                            "inputs",
+                                                            "outputs"
+                                                          ]
+                                                        }
+                                                      },
+                                                      "runAfter": {}
+                                                    },
+                                                    "Verify_Group": {
+                                                      "type": "Http",
+                                                      "inputs": {
+                                                        "method": "GET",
+                                                        "uri": "@concat('https://management.azure.com', parameters('ipGroupResourceId'), '?api-version=2025-05-01')",
+                                                        "authentication": {
+                                                          "type": "ManagedServiceIdentity",
+                                                          "audience": "https://management.azure.com/"
+                                                        },
+                                                        "retryPolicy": {
+                                                          "type": "none"
+                                                        }
+                                                      },
+                                                      "runtimeConfiguration": {
+                                                        "secureData": {
+                                                          "properties": [
+                                                            "inputs",
+                                                            "outputs"
+                                                          ]
+                                                        }
+                                                      },
+                                                      "runAfter": {
+                                                        "Update_Group": [
+                                                          "Succeeded"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "Verify_Result": {
+                                                      "type": "If",
+                                                      "expression": {
+                                                        "and": [
+                                                          {
+                                                            "equals": [
+                                                              "@toLower(coalesce(body('Verify_Group')?['id'], ''))",
+                                                              "@toLower(parameters('ipGroupResourceId'))"
+                                                            ]
+                                                          },
+                                                          {
+                                                            "equals": [
+                                                              "@body('Verify_Group')?['properties']?['provisioningState']",
+                                                              "Succeeded"
+                                                            ]
+                                                          },
+                                                          {
+                                                            "equals": [
+                                                              "@length(intersection(body('Verify_Group')?['properties']?['ipAddresses'], outputs('Desired_List')))",
+                                                              "@length(outputs('Desired_List'))"
+                                                            ]
+                                                          },
+                                                          {
+                                                            "equals": [
+                                                              "@length(body('Verify_Group')?['properties']?['ipAddresses'])",
+                                                              "@length(outputs('Desired_List'))"
+                                                            ]
+                                                          }
+                                                        ]
+                                                      },
+                                                      "actions": {
+                                                        "Record_Change": {
+                                                          "type": "Compose",
+                                                          "inputs": {
+                                                            "result": "IP Group membership verified; firewall enforcement requires separate traffic verification",
+                                                            "ip": "@outputs('Target_IP')",
+                                                            "incident": "@triggerBody()?['incidentReference']",
+                                                            "group": "@parameters('ipGroupResourceId')",
+                                                            "reviewer": "@parameters('approverObjectId')",
+                                                            "previousAddresses": "@body('Read_Group')?['properties']?['ipAddresses']",
+                                                            "updatedAddresses": "@outputs('Desired_List')",
+                                                            "utc": "@utcNow()"
+                                                          },
+                                                          "runAfter": {}
+                                                        }
+                                                      },
+                                                      "else": {
+                                                        "actions": {
+                                                          "Unconfirmed": {
+                                                            "type": "Terminate",
+                                                            "inputs": {
+                                                              "runStatus": "Failed",
+                                                              "runError": {
+                                                                "code": "UnconfirmedUpdate",
+                                                                "message": "Inspect IP Group provisioning and activity logs before retrying or rolling back."
+                                                              }
+                                                            },
+                                                            "runAfter": {}
+                                                          }
+                                                        }
+                                                      },
+                                                      "runAfter": {
+                                                        "Verify_Group": [
+                                                          "Succeeded"
+                                                        ]
+                                                      }
+                                                    }
+                                                  },
+                                                  "else": {
+                                                    "actions": {
+                                                      "Changed_Group": {
+                                                        "type": "Terminate",
+                                                        "inputs": {
+                                                          "runStatus": "Failed",
+                                                          "runError": {
+                                                            "code": "SnapshotChanged",
+                                                            "message": "IP Group changed or approval expired; stop and obtain a fresh review."
+                                                          }
+                                                        },
+                                                        "runAfter": {}
+                                                      }
+                                                    }
+                                                  },
+                                                  "runAfter": {
+                                                    "Recheck_Group": [
+                                                      "Succeeded"
+                                                    ]
+                                                  }
+                                                }
+                                              }
+                                            },
+                                            "runAfter": {}
+                                          }
+                                        },
+                                        "else": {
+                                          "actions": {
+                                            "Unsafe_Group": {
+                                              "type": "Terminate",
+                                              "inputs": {
+                                                "runStatus": "Failed",
+                                                "runError": {
+                                                  "code": "GroupIneligible",
+                                                  "message": "IP Group is not the configured healthy dedicated destination-deny group, or approval expired."
+                                                }
+                                              },
+                                              "runAfter": {}
+                                            }
+                                          }
+                                        },
+                                        "runAfter": {
+                                          "Read_Group": [
+                                            "Succeeded"
+                                          ]
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "runAfter": {}
+                                }
+                              },
+                              "else": {
+                                "actions": {
+                                  "Denied": {
+                                    "type": "Compose",
+                                    "inputs": "Rejected, expired or unverifiable approval; no ARM calls.",
+                                    "runAfter": {}
+                                  }
+                                }
+                              },
+                              "runAfter": {
+                                "Request_Approval": [
+                                  "Succeeded"
+                                ]
+                              }
+                            },
+                            "Approval_Error": {
+                              "type": "Compose",
+                              "inputs": "Approval failed or timed out; no ARM calls.",
+                              "runAfter": {
+                                "Request_Approval": [
+                                  "Failed",
+                                  "TimedOut",
+                                  "Skipped"
+                                ]
+                              }
+                            }
+                          },
+                          "else": {
+                            "actions": {
+                              "Rejected": {
+                                "type": "Compose",
+                                "inputs": "IP outside approved scope or configuration incomplete.",
+                                "runAfter": {}
+                              }
+                            }
+                          },
+                          "runAfter": {}
+                        }
+                      },
+                      "else": {
+                        "actions": {
+                          "Invalid_Range": {
+                            "type": "Compose",
+                            "inputs": "Invalid IPv4 range or noncanonical representation.",
+                            "runAfter": {}
+                          }
+                        }
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Invalid_Integer": {
+                        "type": "Compose",
+                        "inputs": "Invalid IPv4 octet.",
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {}
+                }
+              },
+              "else": {
+                "actions": {
+                  "Invalid_Length": {
+                    "type": "Compose",
+                    "inputs": "Expected a single IPv4 address.",
+                    "runAfter": {}
+                  }
+                }
+              },
+              "runAfter": {
+                "Octets": [
+                  "Succeeded"
+                ]
+              }
+            }
+          },
+          "outputs": {}
+        },
+        "parameters": {
+          "$connections": {
+            "value": {
+              "office365": {
+                "id": "[subscriptionResourceId('Microsoft.Web/locations/managedApis', parameters('location'), 'office365')]",
+                "connectionId": "[resourceId('Microsoft.Web/connections', parameters('office365ConnectionName'))]",
+                "connectionName": "[parameters('office365ConnectionName')]"
+              }
+            }
+          },
+          "dryRun": {
+            "value": "[parameters('dryRun')]"
+          },
+          "approvedIps": {
+            "value": "[parameters('approvedIps')]"
+          },
+          "protectedIps": {
+            "value": "[parameters('protectedIps')]"
+          },
+          "ipGroupResourceId": {
+            "value": "[parameters('ipGroupResourceId')]"
+          },
+          "expectedPolicyId": {
+            "value": "[parameters('expectedPolicyId')]"
+          },
+          "approverEmail": {
+            "value": "[parameters('approverEmail')]"
+          },
+          "approverObjectId": {
+            "value": "[parameters('approverObjectId')]"
+          },
+          "tenantId": {
+            "value": "[parameters('tenantId')]"
+          }
+        }
+      }
+    }
+  ],
+  "outputs": {
+    "workflowResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Logic/workflows', parameters('playbookName'))]"
+    }
+  }
+}

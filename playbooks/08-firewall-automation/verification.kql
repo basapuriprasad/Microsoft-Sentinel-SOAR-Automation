@@ -1,0 +1,20 @@
+// Run separately in Sentinel Logs. Replace fictional parameters with authorized lab values.
+// Verify outbound network rule decisions. Match actual resource and rule names.
+let TargetIP = "192.0.2.10";
+let ExpectedRule = "soar-deny-destination";
+let FirewallId = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-lab/providers/Microsoft.Network/azureFirewalls/fw-lab";
+AZFWNetworkRule
+| where TimeGenerated > ago(1h)
+| where _ResourceId =~ FirewallId and DestinationIp == TargetIP
+| project TimeGenerated, SourceIp, DestinationIp, DestinationPort, Protocol, Action, RuleCollectionGroup, RuleCollection, Rule
+| extend ExpectedDeny = Action =~ "Deny" and Rule =~ ExpectedRule
+| order by TimeGenerated desc
+
+// Audit the IP Group configuration operation. Run as a separate query.
+let GroupId = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg-lab/providers/Microsoft.Network/ipGroups/soar-deny";
+AzureActivity
+| where TimeGenerated > ago(1d)
+| where ResourceId =~ GroupId
+| where OperationNameValue =~ "Microsoft.Network/ipGroups/write"
+| project TimeGenerated, Caller, ActivityStatusValue, CorrelationId, ResourceId
+| order by TimeGenerated desc
